@@ -14,12 +14,12 @@
     <div class="wrap">
       <p class="eyebrow">Accessibility testing</p>
       <h1>GitHub Copilot Fusion demos</h1>
-      <p class="subtitle">Replay Copilot Fusion runs and explore the demo page.</p>
+      <p class="subtitle">Replay Copilot Fusion runs and compare their costs.</p>
       <nav aria-label="Sections">
         <ul class="agenda">
           <li><a href="#try">Demos</a></li>
-          <li><a href="#testing">Accessibility checks</a></li>
           <li><a href="#cost">Saved runs and costs</a></li>
+          <li><a href="/checks.html" target="_blank" rel="noopener">Accessibility checks <span class="note">(new tab)</span></a></li>
           <li><a href="/tutorials.html">Tutorials</a></li>
           <li id="admin-sign-in" hidden><a href="/.auth/login/github?post_login_redirect_uri=/">Admin sign-in</a></li>
           <li id="admin-sign-out" hidden><a href="/.auth/logout?post_logout_redirect_uri=/">Sign out</a></li>
@@ -64,32 +64,12 @@
         <div class="table-scroll" role="region" aria-label="Token usage for this run" tabindex="0">
           <table class="grid prices">
             <thead>
-              <tr><th scope="col">Token type</th><th scope="col">Price vs new input</th><th scope="col">This run</th></tr>
+              <tr><th scope="col">Token type</th><th scope="col">This run</th></tr>
             </thead>
             <tbody id="token-prices"></tbody>
           </table>
         </div>
       </details>
-    </section>
-
-    <section id="testing" aria-labelledby="testing-title">
-      <h2 id="testing-title">Accessibility checks</h2>
-      <details class="panel">
-        <summary>Preview the demo page</summary>
-        <figure class="demo-figure">
-          <iframe src="/demo-page/" title="Demo page with accessibility problems built in" width="380" height="440" loading="lazy"></iframe>
-          <figcaption>A demo page with problems built in. <a href="/demo-page/" target="_blank" rel="noopener noreferrer">Open the demo page in a new tab</a></figcaption>
-        </figure>
-      </details>
-      <p><button type="button" id="run-checks" class="button" hidden disabled>Run the checks</button> <span id="checks-status" class="muted" role="status"></span></p>
-      <div class="table-scroll" role="region" aria-label="Accessibility check results" tabindex="0">
-        <table class="grid checks">
-          <thead>
-            <tr><th scope="col">Check</th><th scope="col">How</th><th scope="col">Built into the demo page</th><th scope="col">Measured now</th></tr>
-          </thead>
-          <tbody id="checks-body"></tbody>
-        </table>
-      </div>
     </section>
 
     <section id="cost" aria-labelledby="cost-title">
@@ -106,7 +86,7 @@
   </main>
 
   <footer class="wrap footer">
-    <p><a href="https://github.blog/changelog/2026-10-28-route-and-orchestrate-models-with-github-copilot-fusion/">GitHub Copilot Fusion is generally available.</a> Models, prices and routing change over time. The bundled recordings predate the launch and retain their original charges.</p>
+    <p>See <a href="/tutorials.html#what">which Fusion tiers your plan includes</a>. The bundled recordings show the models and charges from before general availability; live results can differ.</p>
   </footer>
 </body>
 </html>

@@ -5,6 +5,14 @@ import { startServer } from '../src/server.mjs';
 import { CHECKS } from '../src/shared/checks.mjs';
 import { ADMIN_ACCESS, ADMIN_HEADERS, heldRuns } from './helpers.mjs';
 
+async function openChecksTab(page) {
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('link', { name: 'Accessibility checks (new tab)' }).click();
+  const tab = await opened;
+  await tab.getByRole('heading', { name: 'Accessibility checks', level: 1 }).waitFor();
+  return tab;
+}
+
 test('audience and non-admin GitHub users can only replay; the admin can run and check', { timeout: 60_000 }, async (t) => {
   const runner = heldRuns();
   let checks = 0;
@@ -22,7 +30,12 @@ test('audience and non-admin GitHub users can only replay; the admin can run and
     await page.goto(server.origin);
     await page.getByText('Audience mode: replay existing runs. New runs and checks are admin-only.', { exact: true }).waitFor();
     assert.equal(await page.locator('[data-action="live"]:visible').count(), 0);
-    assert.equal(await page.locator('#run-checks').isVisible(), false);
+    assert.equal(await page.locator('#checks-body, #run-checks, iframe').count(), 0);
+    const checksTab = await openChecksTab(page);
+    await checksTab.getByText('Only the admin can run these checks.', { exact: true }).waitFor();
+    assert.equal(await checksTab.locator('#run-checks').isVisible(), false);
+    assert.equal(await checksTab.locator('#checks-body tr').count(), 8);
+    await checksTab.close();
     assert.equal(await page.getByRole('button', { name: 'Stop the run', exact: true }).count(), 0);
     assert.equal(await page.getByRole('link', { name: 'Admin sign-in', exact: true }).count(), headers['X-MS-CLIENT-PRINCIPAL-ID'] ? 0 : 1);
     assert.equal(await page.getByRole('link', { name: 'Sign out', exact: true }).count(), headers['X-MS-CLIENT-PRINCIPAL-ID'] ? 1 : 0);
@@ -45,13 +58,15 @@ test('audience and non-admin GitHub users can only replay; the admin can run and
   await admin.goto(server.origin);
   await admin.locator('[data-demo="cascade"] [data-action="live"]:enabled').waitFor();
   assert.equal(await admin.locator('[data-action="live"]:visible').count(), 3);
-  assert.equal(await admin.locator('#run-checks').isVisible(), true);
   assert.equal(await admin.getByRole('link', { name: 'Sign out', exact: true }).getAttribute('href'), '/.auth/logout?post_logout_redirect_uri=/');
-  await admin.getByRole('button', { name: 'Run the checks', exact: true }).click();
-  await admin.waitForFunction(() => document.querySelector('#checks-status').textContent.startsWith('8 of 8'));
-  assert.equal(checks, 1);
   await admin.locator('[data-demo="cascade"] [data-action="live"]').click();
   await admin.getByRole('button', { name: 'Stop the run', exact: true }).waitFor();
+  const checksTab = await openChecksTab(admin);
+  await checksTab.getByRole('button', { name: 'Run the checks', exact: true }).click();
+  await checksTab.getByRole('status').filter({ hasText: '8 of 8' }).waitFor();
+  assert.equal(checks, 1);
+  await checksTab.close();
+  assert.ok(await admin.getByRole('button', { name: 'Stop the run', exact: true }).isVisible());
   await admin.setExtraHTTPHeaders({ ...ADMIN_HEADERS, 'X-MS-CLIENT-PRINCIPAL-ID': '43' });
   await admin.reload();
   await admin.getByText('Audience mode: replay existing runs. New runs and checks are admin-only.', { exact: true }).waitFor();
@@ -184,7 +199,7 @@ test('the simplified dashboard retains every interactive view and resumes a run 
   await page.goto(server.origin);
   await page.locator('[data-demo="single"] [data-action="reference"]:enabled').waitFor();
   await page.locator('[data-demo="single"] [data-action="live"]:enabled').waitFor();
-  assert.deepEqual(await page.locator('#demo-cards .tier').allTextContents(), ['Fusion High effort', 'Fusion Max effort', 'Fusion High effort']);
+  assert.deepEqual(await page.locator('#demo-cards .tier').allTextContents(), ['Fusion Standard effort', 'Fusion Max effort', 'Fusion High effort']);
   assert.equal(await page.locator('main > section').first().getAttribute('id'), 'try');
   assert.equal(await page.locator('#demo-cards [data-action="live"]').count(), 3);
   assert.equal(await page.locator('#demo-cards [data-action="reference"]').count(), 3);
@@ -203,14 +218,16 @@ test('the simplified dashboard retains every interactive view and resumes a run 
   assert.equal(await page.locator('#token-prices tr').count(), 4);
   assert.match(await page.locator('#token-prices').innerText(), /Not recorded/);
 
-  await page.getByRole('button', { name: 'Run the checks', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('#checks-status').textContent.startsWith('8 of 8'));
-  const snippet = page.locator('#checks-body details').first();
+  const checksTab = await openChecksTab(page);
+  checksTab.on('pageerror', (err) => errors.push(err.message));
+  const snippet = checksTab.locator('#checks-body details').first();
   await snippet.locator('summary').click();
-  await page.waitForFunction(() => document.querySelector('#checks-body details').dataset.loaded === '1');
+  await checksTab.waitForFunction(() => document.querySelector('#checks-body details').dataset.loaded === '1');
   assert.match(await snippet.locator('code').textContent(), /page\.evaluate/);
-  await page.getByText('Preview the demo page', { exact: true }).click();
-  assert.ok(await page.getByTitle('Demo page with accessibility problems built in').isVisible());
+  await checksTab.getByText('Preview the demo page', { exact: true }).click();
+  assert.ok(await checksTab.getByTitle('Demo page with accessibility problems built in').isVisible());
+  await checksTab.close();
+  assert.ok(await page.locator('#viewer .badge.done').isVisible());
 
   await page.locator('#cost summary').filter({ hasText: /^Reference run costs$/ }).click();
   assert.ok(await page.locator('#reference-costs table').isVisible());
@@ -239,7 +256,34 @@ test('the simplified dashboard retains every interactive view and resumes a run 
   assert.equal((await page.evaluate(() => JSON.parse(sessionStorage.getItem('copilot-fusion.live-run')))).id, run.id);
   runner.runs[0].finish();
   await page.locator('#viewer [data-role="badge"]').filter({ hasText: /^Finished$/ }).waitFor();
+  await page.evaluate(() => { location.hash = 'testing'; });
+  await page.waitForURL(`${server.origin}/checks.html`);
   assert.deepEqual(errors, []);
+});
+
+test('a Single workflow with browser tools replays its tool calls without inventing a pass', async (t) => {
+  const server = await startServer({ port: 0, auth: { enabled: false } });
+  t.after(() => server.close());
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 320, height: 780 } });
+  await page.route('**/api/recordings/reference-single-max', (route) => route.fulfill({ json: {
+    title: 'Phase-free audit', source: 'live', events: [
+      { t: 0, type: 'run.started', data: { tier: 'High', prompt: 'Test this page', model: 'fusion' } },
+      { t: 1, type: 'session.fusion_resolved', data: { pattern: 'single', phasePlan: [], primaryModel: 'solver' } },
+      { t: 2, type: 'tool.execution_start', data: { toolCallId: '1', toolName: 'browser_snapshot', phaseId: null } },
+      { t: 3, type: 'tool.execution_complete', data: { toolCallId: '1', success: true } },
+      { t: 4, type: 'assistant.usage', data: { model: 'solver', totalNanoAiu: 500000000 } },
+      { t: 5, type: 'run.finished', data: { ok: true } },
+    ],
+  } }));
+  await page.goto(server.origin);
+  await page.locator('[data-demo="single"] [data-action="reference"]').click();
+  await page.locator('#viewer .badge.done').waitFor();
+  assert.deepEqual(await page.getByRole('list', { name: 'Tool calls', exact: true }).locator('code').allTextContents(), ['browser_snapshot']);
+  assert.equal(await page.locator('#viewer .pass').count(), 0);
+  assert.ok(await page.getByRole('region', { name: 'Run cost breakdown' }).getByRole('table').isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
 test('a pre-launch tab resumes its live run and migrates its storage key', { timeout: 30_000 }, async (t) => {
@@ -267,7 +311,7 @@ test('a pre-launch tab resumes its live run and migrates its storage key', { tim
   await page.locator('#viewer [data-role="badge"]').filter({ hasText: /^Finished$/ }).waitFor();
 });
 
-test('dashboard and tutorials keep their content within narrow screens', { timeout: 30_000 }, async (t) => {
+test('workshop pages fit narrow screens, including checks opened from the old bookmark', { timeout: 30_000 }, async (t) => {
   const server = await startServer({ port: 0, auth: { enabled: false } });
   t.after(() => server.close());
   const browser = await launchBrowser();
@@ -275,8 +319,9 @@ test('dashboard and tutorials keep their content within narrow screens', { timeo
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   for (const width of [320, 768]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const pathname of ['/', '/tutorials.html']) {
+    for (const pathname of ['/', '/tutorials.html', '/#testing']) {
       await page.goto(`${server.origin}${pathname}`, { waitUntil: 'networkidle' });
+      if (pathname === '/#testing') await page.waitForURL(`${server.origin}/checks.html`);
       await page.evaluate(() => {
         for (const details of document.querySelectorAll('details:not([hidden])')) details.open = true;
       });

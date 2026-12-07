@@ -123,6 +123,7 @@ table.grid td.num-cell, table.grid th.num-cell { text-align: right; font-variant
 .step strong { display: block; }
 .step .detail { color: var(--muted); font-size: 0.9rem; display: block; }
 .step .live { display: block; font-size: 0.8rem; margin-top: 4px; min-height: 1.2em; }
+.step-status { display: block; }
 .step.conditional { border-style: dashed; }
 .step.state-running { border: 2px solid var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 .step.state-done { border-color: var(--ok); background: var(--ok-soft); }
@@ -140,8 +141,6 @@ table.grid td.num-cell, table.grid th.num-cell { text-align: right; font-variant
 }
 
 /* Token prices */
-.prices .bar-cell { display: flex; align-items: center; gap: 10px; }
-.price-bar { height: 22px; background: var(--ink); }
 
 /* Accessibility testing */
 .testing { grid-template-columns: minmax(300px, 400px) 1fr; }

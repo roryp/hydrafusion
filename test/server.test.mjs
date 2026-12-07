@@ -62,7 +62,7 @@ describe('static files and recordings', () => {
   test('keeps the dashboard concise and moves the tutorials to a linked static page', async () => {
     const html = await (await fetch(`${server.origin}/`)).text();
     const intro = html.match(/<h1>[^<]+<\/h1>\s*<p class="subtitle">([^<]+)<\/p>\s*<nav\b/)?.[1];
-    assert.equal(intro, 'Replay Copilot Fusion runs and explore the demo page.');
+    assert.equal(intro, 'Replay Copilot Fusion runs and compare their costs.');
     assert.match(html, /<h1>GitHub Copilot Fusion demos<\/h1>/);
     assert.doesNotMatch(html, /research preview/i);
     assert.match(html, /href="\/tutorials\.html">Tutorials<\/a>/);
@@ -75,7 +75,7 @@ describe('static files and recordings', () => {
     for (const effort of ['Fusion Standard', 'Fusion High', 'Fusion Max']) assert.ok(tutorials.includes(effort));
     assert.doesNotMatch(tutorials, /research preview/i);
     assert.doesNotMatch(tutorials, /<script\b/);
-    for (const id of ['demo-cards', 'viewer', 'run-details', 'pattern-rows', 'token-prices', 'run-checks', 'checks-body', 'reference-costs', 'live-costs']) {
+    for (const id of ['demo-cards', 'viewer', 'run-details', 'pattern-rows', 'token-prices', 'reference-costs', 'live-costs']) {
       assert.ok(html.includes(`id="${id}"`), `Missing interactive view: ${id}`);
     }
   });

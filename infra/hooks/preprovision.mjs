@@ -1,6 +1,6 @@
 // azd runs this before it provisions Azure resources. It sets COPILOT_GITHUB_TOKEN in the azd
 // environment to the GitHub CLI's token (gh auth token), so live runs work with no extra setup.
-// A fine-grained token you set yourself (github_pat_...) is kept. The token is never printed.
+// Explicit fine-grained and installation tokens are kept. The token is never printed.
 import { execFileSync } from 'node:child_process';
 
 const onWindows = process.platform === 'win32';
@@ -31,7 +31,9 @@ function gitHubCliToken() {
 
 const current = process.env.COPILOT_GITHUB_TOKEN?.trim() || '';
 
-if (current.startsWith('github_pat_')) {
+if (current.startsWith('ghs_')) {
+  console.log('Live runs: keeping the GitHub App installation token. Rotate it before expiry; usage is billed to the installation organization.');
+} else if (current.startsWith('github_pat_')) {
   console.log('Live runs: using the fine-grained token already in COPILOT_GITHUB_TOKEN.');
 } else {
   const token = gitHubCliToken();

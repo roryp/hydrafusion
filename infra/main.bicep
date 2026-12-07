@@ -12,6 +12,10 @@ param location string
 @description('Container image for the app. azd sets this after the first deploy, so re-provisioning keeps the running image.')
 param webImageName string = ''
 
+@allowed(['', 'system'])
+@description('Leave empty for a dedicated user-assigned registry identity, or use system for the container app identity.')
+param registryIdentity string = ''
+
 @secure()
 @description('GitHub token with Copilot access for live runs. The preprovision hook takes it from the GitHub CLI. Leave empty to turn live runs off.')
 param copilotGitHubToken string = ''
@@ -52,6 +56,7 @@ module resources 'resources.bicep' = {
     tags: tags
     resourceToken: resourceToken
     webImageName: webImageName
+    useSystemIdentity: registryIdentity == 'system'
     copilotGitHubToken: copilotGitHubToken
     gitHubOAuthClientId: gitHubOAuthClientId
     gitHubOAuthClientSecret: gitHubOAuthClientSecret

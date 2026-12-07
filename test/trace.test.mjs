@@ -2,15 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadReferenceRecordings, summarize } from '../src/recordings.mjs';
 import {
+  applyEvent,
   buildTrace,
   costRows,
   effortsFromRule,
   finalAnswer,
   formatAiu,
   phaseBilling,
+  phaseEffort,
   pipeline,
   reviewSummary,
   selectedWorkflow,
+  tokenBreakdown,
   totals,
 } from '../src/shared/trace.mjs';
 
@@ -83,8 +86,51 @@ test('token billing details add up to the reported nano-AIU', () => {
   const billing = phaseBilling(trace, `${FUSION}:phase:0`);
   assert.equal(billing.nano, 71587500);
   assert.equal(billing.byType.cache_read.tokens, 8595);
-  assert.equal(billing.byType.output.nanoPerMillion / billing.byType.input.nanoPerMillion, 5);
+  assert.deepEqual(billing.byType.output, { tokens: 24, nano: 1200000 });
   assert.equal(billing.premium, 1);
+});
+
+test('parallel critics stay in plan order even when the same model starts twice in reverse order', () => {
+  const critics = [
+    { phaseId: 'a', model: 'same-model', reasoningEffort: 'low' },
+    { phaseId: 'b', model: 'same-model', reasoningEffort: 'high' },
+  ];
+  const route = critiqueRun.find((e) => e.type === 'session.fusion_resolved');
+  const trace = buildTrace([{ ...route, data: { ...route.data, critics } }]);
+  const reviews = () => pipeline(trace).filter((s) => s.kind === 'critic');
+  assert.deepEqual(reviews().map((s) => [s.model, s.state]), [['same-model', 'pending'], ['same-model', 'pending']]);
+  for (const { phaseId, model } of [...critics].reverse()) {
+    applyEvent(trace, { type: 'assistant.fusion_phase_started', data: { phaseId, model, phaseKind: 'critic', conversationScope: 'review' } });
+  }
+  applyEvent(trace, { type: 'assistant.usage', data: { model: 'same-model', totalNanoAiu: 10 } });
+  assert.equal(trace.usage[0].phaseId, null, 'an unattributed concurrent call must not be assigned to either critic');
+  applyEvent(trace, { type: 'assistant.fusion_phase_completed', data: { phaseId: 'b', phaseKind: 'critic', model: 'same-model', conversationScope: 'review', verdict: 'accept' } });
+  assert.deepEqual(reviews().map((s) => [s.pass, s.phase.id, s.state, phaseEffort(trace, s.phase)]), [
+    ['Critique 1', 'a', 'running', 'low'], ['Critique 2', 'b', 'done', 'high'],
+  ]);
+  assert.deepEqual(pipeline(trace).map((s) => s.kind), ['draft', 'critic', 'critic', 'revision']);
+  assert.deepEqual(costRows(trace).map((r) => [r.phaseId, r.pass]), [['b', 'Critique 2'], ['a', 'Critique 1']]);
+});
+
+test('a phase-free Single shows the chosen model, answer, raw token counts and only reported credits', () => {
+  const trace = buildTrace([
+    { type: 'session.auto_mode_resolved', data: { chosenModel: 'solver' } },
+    { type: 'assistant.message', data: { model: 'solver', content: 'One answer.' } },
+    { type: 'assistant.usage', data: { model: 'solver', inputTokens: 100, cacheReadTokens: 60, cacheWriteTokens: 10, outputTokens: 8, totalNanoAiu: 125000000 } },
+  ]);
+  assert.equal(selectedWorkflow(trace), 'Selected Single workflow');
+  assert.deepEqual(pipeline(trace), []);
+  assert.deepEqual(tokenBreakdown(trace.usage).input, { tokens: 30, nano: null });
+  assert.equal(totals(trace).aiu, 0.125);
+  assert.equal(costRows(trace)[0].model, 'solver');
+  assert.equal(finalAnswer(trace).content, 'One answer.');
+  applyEvent(trace, { type: 'session.fusion_resolved', data: { pattern: 'single', primaryModel: 'solver', phasePlan: [] } });
+  assert.deepEqual(pipeline(trace), [], 'an explicit empty phase plan must not become a missing Main pass');
+  applyEvent(trace, { type: 'assistant.usage', data: { model: 'solver', totalNanoAiu: null, aiCreditsStatus: 'unavailable' } });
+  applyEvent(trace, { type: 'session.fusion_completed', data: { pattern: 'single', phaseCount: 0, totalNanoAiu: 125000000 } });
+  assert.equal(totals(trace).aiu, null);
+  assert.equal(costRows(trace)[0].aiu, null);
+  assert.equal(totals(buildTrace([{ type: 'assistant.usage', data: { model: 'solver', totalNanoAiu: 0 } }])).aiu, 0);
 });
 
 test('totals prefer the turn total and convert nano-AIU to AIU', () => {

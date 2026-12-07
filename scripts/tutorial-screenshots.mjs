@@ -84,6 +84,7 @@ try {
   await page.locator('#run-details > summary').click();
   await shoot(page, 'routing.png', ['#run-details .flow']);
 
+  await page.goto(`${server.origin}/checks.html`);
   await page.getByRole('button', { name: 'Run the checks', exact: true }).click();
   await page.waitForFunction(() => /^\d+ of \d+ checks/.test(document.querySelector('#checks-status').textContent), null, { timeout: 120_000 });
   await shoot(page, 'checks.png', ['#testing-title', '#testing .table-scroll']);

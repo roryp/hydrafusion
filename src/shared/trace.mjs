@@ -16,6 +16,7 @@ export function createTrace() {
     status: 'idle',
     route: null,
     plan: null,
+    autoModel: null,
     phases: [],
     tools: [],
     messages: [],
@@ -69,10 +70,15 @@ export function applyEvent(trace, { t = 0, type, data = {} }) {
       trace.status = 'running';
       break;
 
+    case 'session.auto_mode_resolved':
+      trace.autoModel = data.chosenModel;
+      trace.status = 'running';
+      break;
+
     case 'assistant.fusion_phase_started':
       upsertPhase(trace, data.phaseId, {
         kind: data.phaseKind,
-        pass: PASS_LABELS[data.phaseKind] ?? data.phaseKind,
+        pass: passLabel(trace.plan, data.phaseKind, data.phaseId),
         role: data.role,
         model: data.model,
         effort: data.reasoningEffort ?? null,
@@ -92,7 +98,7 @@ export function applyEvent(trace, { t = 0, type, data = {} }) {
     case 'assistant.fusion_phase_completed':
       upsertPhase(trace, data.phaseId, {
         kind: data.phaseKind,
-        pass: PASS_LABELS[data.phaseKind] ?? data.phaseKind,
+        pass: passLabel(trace.plan, data.phaseKind, data.phaseId),
         role: data.role,
         model: data.model,
         scope: data.conversationScope,
@@ -110,7 +116,7 @@ export function applyEvent(trace, { t = 0, type, data = {} }) {
     case 'assistant.fusion_phase_failed':
       upsertPhase(trace, data.phaseId, {
         kind: data.phaseKind,
-        pass: PASS_LABELS[data.phaseKind] ?? data.phaseKind,
+        pass: passLabel(trace.plan, data.phaseKind, data.phaseId),
         model: data.model,
         scope: data.conversationScope,
         status: 'failed',
@@ -201,14 +207,13 @@ function upsertPhase(trace, phaseId, fields) {
 }
 
 function currentPhaseId(trace) {
-  for (let i = trace.phases.length - 1; i >= 0; i--) {
-    if (trace.phases[i].status === 'running') return trace.phases[i].id;
-  }
-  return trace.phases.at(-1)?.id ?? null;
+  const active = trace.phases.filter((phase) => phase.status === 'running');
+  if (active.length > 1) return null;
+  return (active[0] ?? trace.phases.at(-1))?.id ?? null;
 }
 
 export function currentPattern(trace) {
-  return trace.plan?.pattern ?? trace.completion?.pattern ?? null;
+  return trace.plan?.pattern ?? trace.completion?.pattern ?? (trace.autoModel ? 'single' : null);
 }
 
 // What chat shows once the route is picked.
@@ -229,7 +234,7 @@ function plannedModel(plan, kind) {
   if (!plan) return null;
   switch (kind) {
     case 'critic':
-      return plan.critics?.[0]?.model ?? plan.secondaryModel ?? null;
+      return plan.secondaryModel ?? null;
     case 'judge':
       return plan.judgeModel ?? plan.secondaryModel ?? null;
     case 'repair':
@@ -239,21 +244,32 @@ function plannedModel(plan, kind) {
   }
 }
 
+function passLabel(plan, kind, id) {
+  if (kind === 'critic' && plan?.critics?.length > 1) {
+    const index = plan.critics.findIndex((critic) => critic.phaseId === id);
+    if (index >= 0) return `Critique ${index + 1}`;
+  }
+  return PASS_LABELS[kind] ?? kind;
+}
+
 // The route rule names one effort per planned step, for example
 // "critique_opus55_medium_luna6_high_opus55_high". Only trust it when the counts line up.
 export function effortsFromRule(plan) {
   const steps = plan?.phasePlan;
-  if (!plan?.ruleId || !steps?.length) return {};
-  const efforts = plan.ruleId.split(/[_-]/).filter((part) => EFFORTS.has(part));
+  const rule = plan?.selectedRuleId ?? plan?.ruleId;
+  if (!rule || !steps?.length) return {};
+  const efforts = rule.split(/[_-]/).filter((part) => EFFORTS.has(part));
   if (efforts.length !== steps.length) return {};
-  return Object.fromEntries(steps.map((step, i) => [step.kind, efforts[i]]));
+  return Object.fromEntries(steps.flatMap((step, i) =>
+    step.kind === 'critic' && plan.critics?.length > 1 ? [] : [[step.kind, efforts[i]]]));
 }
 
 export function phaseEffort(trace, phase) {
   if (phase.effort) return phase.effort;
   const used = [...new Set(trace.usage.filter((u) => u.phaseId === phase.id).map((u) => u.effort).filter(Boolean))];
   if (used.length) return used.join(', ');
-  return effortsFromRule(trace.plan)[phase.kind] ?? null;
+  return trace.plan?.critics?.find((critic) => critic.phaseId === phase.id)?.reasoningEffort
+    ?? effortsFromRule(trace.plan)[phase.kind] ?? null;
 }
 
 // The pattern's planned steps, merged with what actually ran.
@@ -261,23 +277,28 @@ export function phaseEffort(trace, phase) {
 export function pipeline(trace) {
   const pattern = currentPattern(trace);
   const template = PATTERNS[pattern]?.steps ?? [];
-  const planned = trace.plan?.phasePlan?.length
-    ? trace.plan.phasePlan.map((step) => ({ kind: step.kind, conditional: !!step.conditional, review: step.scope === 'review' }))
-    : template.map((step) => ({ kind: step.kind, conditional: !!step.conditional, review: !!step.review }));
+  const base = trace.plan?.phasePlan ?? (trace.autoModel && !trace.plan ? [] : template);
+  const critics = trace.plan?.critics ?? [];
+  const planned = base.flatMap((step, i) => {
+    const shape = { kind: step.kind, conditional: !!step.conditional, review: step.scope === 'review' || !!step.review };
+    if (step.kind !== 'critic' || !critics.length) return [shape];
+    if (i !== base.findIndex((s) => s.kind === 'critic')) return [];
+    return critics.map((critic) => ({ ...shape, critic }));
+  });
   const done = isFinished(trace) || !!trace.completion;
   const used = new Set();
 
   const steps = planned.map((step) => {
     const shape = template.find((s) => s.kind === step.kind) ?? {};
-    const phase = trace.phases.find((p) => p.kind === step.kind && !used.has(p.id));
+    const phase = step.critic ? findPhase(trace, step.critic.phaseId) : trace.phases.find((p) => p.kind === step.kind && !used.has(p.id));
     if (phase) used.add(phase.id);
     return {
       ...step,
-      pass: PASS_LABELS[step.kind] ?? step.kind,
+      pass: passLabel(trace.plan, step.kind, step.critic?.phaseId ?? phase?.id),
       title: shape.title ?? PASS_LABELS[step.kind] ?? step.kind,
       detail: shape.detail ?? '',
       phase: phase ?? null,
-      model: phase?.model ?? plannedModel(trace.plan, step.kind),
+      model: phase?.model ?? step.critic?.model ?? plannedModel(trace.plan, step.kind),
       state: stepState(phase, step, done),
     };
   });
@@ -335,38 +356,71 @@ export function finalAnswer(trace) {
     if (content) return { content, model: phase?.model ?? trace.completion.finalSourceModel, phaseId: sourceId, pass: phase?.pass };
   }
   const rootIds = new Set(trace.phases.filter((p) => p.scope !== 'review').map((p) => p.id));
-  const last = [...trace.messages].reverse().find((m) => !m.phaseId || rootIds.has(m.phaseId) || !trace.phases.length);
+  const last = [...trace.messages].reverse().find((m) => rootIds.has(m.phaseId) || !trace.phases.length);
   if (!last) return null;
   const phase = findPhase(trace, last.phaseId);
   return { content: last.content, model: last.model ?? phase?.model, phaseId: last.phaseId, pass: phase?.pass };
 }
 
+export function tokenBreakdown(calls) {
+  const byType = {};
+  function add(type, tokens, nano) {
+    if (tokens == null) return;
+    const entry = (byType[type] ??= { tokens: 0, nano: 0 });
+    entry.tokens += tokens;
+    entry.nano = nano == null || entry.nano == null ? null : entry.nano + nano;
+  }
+  for (const call of calls) {
+    if (call.tokenDetails?.length) {
+      for (const d of call.tokenDetails) add(d.tokenType, d.tokenCount, d.tokenCount * d.costPerBatch / d.batchSize);
+    } else {
+      if (call.inputTokens != null && call.cacheReadTokens != null && call.cacheWriteTokens != null) {
+        add('input', call.inputTokens - call.cacheReadTokens - call.cacheWriteTokens, null);
+      }
+      add('cache_read', call.cacheReadTokens, null);
+      add('cache_write', call.cacheWriteTokens, null);
+      add('output', call.outputTokens, null);
+    }
+  }
+  return byType;
+}
+
+const incompleteCharge = (call) => call.aiCreditsStatus != null && call.aiCreditsStatus !== 'complete';
+
+function reportedNano(calls) {
+  return calls.length && calls.every((c) => c.totalNanoAiu != null && !incompleteCharge(c))
+    ? calls.reduce((sum, c) => sum + c.totalNanoAiu, 0) : null;
+}
+
 // Billing detail for one pass, from the SDK's assistant.usage events.
 export function phaseBilling(trace, phaseId) {
   const calls = trace.usage.filter((u) => u.phaseId === phaseId);
-  const byType = {};
-  let nano = 0;
-  for (const call of calls) {
-    for (const detail of call.tokenDetails ?? []) {
-      const entry = (byType[detail.tokenType] ??= { tokens: 0, nano: 0, nanoPerMillion: null });
-      const cost = (detail.tokenCount * detail.costPerBatch) / detail.batchSize;
-      entry.tokens += detail.tokenCount;
-      entry.nano += cost;
-      entry.nanoPerMillion = (detail.costPerBatch / detail.batchSize) * 1e6;
-      nano += cost;
-    }
-  }
   const premiumCalls = calls.filter((c) => !c.initiator || c.initiator === 'user');
   return {
     calls: calls.length,
-    byType,
-    nano,
-    premium: premiumCalls.length ? premiumCalls.reduce((sum, c) => sum + (c.cost ?? 0), 0) : null,
+    byType: tokenBreakdown(calls),
+    nano: reportedNano(calls),
+    incomplete: calls.some(incompleteCharge),
+    premium: premiumCalls.length && premiumCalls.every((c) => c.cost != null) ? premiumCalls.reduce((sum, c) => sum + c.cost, 0) : null,
   };
+}
+
+export function phaseAiu(trace, phase, billing = phaseBilling(trace, phase.id)) {
+  const nano = phase.usage?.totalNanoAiu ?? billing.nano;
+  return billing.incomplete || nano == null ? null : nano / NANO_PER_AIU;
 }
 
 // One row per pass: model, prices, premium multiplier and AIU used.
 export function costRows(trace) {
+  // Ordinary Single turns report model calls, but have no Fusion phase IDs.
+  if (!trace.phases.length) {
+    return [...Map.groupBy(trace.usage, (call) => call.model)].map(([model, calls]) => {
+      const nano = reportedNano(calls);
+      return { model, modelName: modelName(trace, model), phaseId: null, pass: 'Main', kind: 'primary',
+        prices: trace.meta?.models?.[model]?.prices ?? null, effort: calls.find((c) => c.effort)?.effort ?? null,
+        premium: null, aiu: nano == null ? null : nano / NANO_PER_AIU };
+    });
+  }
   return trace.phases.map((phase) => {
     const billing = phaseBilling(trace, phase.id);
     return {
@@ -378,7 +432,7 @@ export function costRows(trace) {
       effort: phaseEffort(trace, phase),
       prices: trace.meta?.models?.[phase.model]?.prices ?? null,
       premium: billing.premium ?? phase.legacyPremium ?? null,
-      aiu: phase.usage?.totalNanoAiu != null ? phase.usage.totalNanoAiu / NANO_PER_AIU : billing.calls ? billing.nano / NANO_PER_AIU : null,
+      aiu: phaseAiu(trace, phase, billing),
       usage: phase.usage ?? null,
       byType: billing.byType,
       durationMs: phase.durationMs ?? null,
@@ -389,17 +443,19 @@ export function costRows(trace) {
 export function totals(trace) {
   const c = trace.completion;
   const rows = costRows(trace);
-  const sum = (pick) => trace.phases.reduce((acc, phase) => acc + (pick(phase) ?? 0), 0);
-  const nano = c?.totalNanoAiu ?? sum((p) => p.usage?.totalNanoAiu);
+  const sum = (phaseField, callField = phaseField) => trace.phases.length
+    ? trace.phases.reduce((acc, p) => acc + (p.usage?.[phaseField] ?? 0), 0)
+    : trace.usage.reduce((acc, u) => acc + (u[callField] ?? 0), 0);
   const premiums = rows.map((r) => r.premium);
   return {
-    aiu: nano / NANO_PER_AIU,
+    aiu: trace.usage.some(incompleteCharge) ? null : c?.totalNanoAiu != null ? c.totalNanoAiu / NANO_PER_AIU
+      : rows.length && rows.every((r) => r.aiu != null) ? rows.reduce((total, r) => total + r.aiu, 0) : null,
     reportedAiu: trace.meta?.reported?.aiu ?? null,
-    inputTokens: c?.inputTokens ?? sum((p) => p.usage?.inputTokens),
-    outputTokens: c?.outputTokens ?? sum((p) => p.usage?.outputTokens),
-    cachedTokens: c?.cachedTokens ?? sum((p) => p.usage?.cachedTokens),
-    cacheWriteTokens: c?.cacheWriteTokens ?? sum((p) => p.usage?.cacheWriteTokens),
-    requests: c?.requestCount ?? sum((p) => p.usage?.requestCount),
+    inputTokens: c?.inputTokens ?? sum('inputTokens'),
+    outputTokens: c?.outputTokens ?? sum('outputTokens'),
+    cachedTokens: c?.cachedTokens ?? sum('cachedTokens', 'cacheReadTokens'),
+    cacheWriteTokens: c?.cacheWriteTokens ?? sum('cacheWriteTokens'),
+    requests: c?.requestCount ?? (trace.phases.length ? sum('requestCount') : trace.usage.length),
     passes: c?.phaseCount ?? trace.phases.length,
     durationMs: c?.durationMs ?? trace.durationMs,
     premium: trace.meta?.reported?.premiumRequests
@@ -434,7 +490,8 @@ export function formatDuration(ms) {
 
 export function formatPrices(prices) {
   if (!prices) return '—';
-  return `${formatNumber(prices.input)} in, ${formatNumber(prices.output)} out`;
+  const price = (n) => n == null ? '—' : n.toLocaleString('en-US', { maximumSignificantDigits: 8 });
+  return `${price(prices.input)} in, ${price(prices.output)} out`;
 }
 
 export function formatScores(scores) {

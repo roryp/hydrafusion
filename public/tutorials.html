@@ -34,12 +34,13 @@
 
       <h3>Three effort levels</h3>
       <ul class="bullets">
-        <li><strong>Fusion Standard:</strong> versatile models for everyday coding.</li>
-        <li><strong>Fusion High:</strong> capable models for challenging tasks and deeper reasoning.</li>
-        <li><strong>Fusion Max:</strong> the most capable models for demanding tasks and complex reasoning.</li>
+        <li><strong>Fusion Standard:</strong> picks one model for everyday work. Available on all plans; this is the Single card's live effort.</li>
+        <li><strong>Fusion High:</strong> can add review passes on harder tasks. This is the Cascade card's live effort.</li>
+        <li><strong>Fusion Max:</strong> prioritizes the most capable models for difficult reasoning. This is the Critique card's live effort.</li>
       </ul>
-      <p>The live cards use High for Single and Cascade, and Max for Critique, preserving the workshop's routing choices. The router still decides which pattern actually runs. Only models enabled by your enterprise and organization policies are eligible.</p>
-      <p>Copilot Fusion is available on all Copilot plans in Visual Studio Code, the GitHub Copilot app, Copilot CLI and JetBrains IDEs. Update your client, select <strong>Copilot Fusion</strong> in the model picker, then choose an effort level. See the <a href="https://github.blog/changelog/2026-10-28-route-and-orchestrate-models-with-github-copilot-fusion/">launch announcement</a> and <a href="https://docs.github.com/en/copilot/concepts/models/copilot-fusion">product documentation</a>.</p>
+      <p>High and Max require Pro+, Max, Business or Enterprise. Model policies can further limit availability. Fusion Fast is used automatically in VS Code inline chat; you cannot select it. See <a href="https://docs.github.com/en/copilot/concepts/models/copilot-fusion">GitHub's plan and client availability</a>.</p>
+      <p>Fusion is available in VS Code, Visual Studio, JetBrains IDEs, Copilot CLI, the Copilot app, GitHub.com and GitHub Mobile. The <a href="https://github.blog/changelog/2026-11-17-github-copilot-fusion-updates-more-availability-benchmarks-and-models/">November 17 update</a> added MAI Code 2 to Standard, GPT-6.1 Terra to High and Claude Sonnet 5.5 to Max. Your run may use other models.</p>
+      <p>Trying Standard on your own machine? The <a href="https://github.blog/changelog/2026-10-28-github-copilot-fusion-now-supports-selection-of-local-models/">local-model preview</a> can route to eligible on-device models when enabled. The routing decision still needs the cloud; the hosted demo does not use your device.</p>
 
       <h3>Three patterns</h3>
       <div class="table-scroll" role="region" aria-label="The three patterns" tabindex="0">
@@ -49,12 +50,12 @@
           </thead>
           <tbody>
             <tr><th scope="row">Single</th><td>One model does the whole job.</td><td>Main</td></tr>
-            <tr><th scope="row">Critique</th><td>A model drafts an answer, a critic reviews it, and the same model revises it if asked.</td><td>First, Critique, Revision</td></tr>
+            <tr><th scope="row">Critique</th><td>Critics can review the same draft independently in parallel. The original solver can revise it using their combined feedback.</td><td>First, one or more Critique passes, Revision</td></tr>
             <tr><th scope="row">Cascade</th><td>A model answers, a judge checks it, and a stronger model repairs it only if it fails.</td><td>Main, Review, Fix-up</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="note">Revision and Fix-up only run when the review asks for changes.</p>
+      <p class="note">An ordinary Single turn may report its model and answer without a separate Main pass. Revision and Fix-up only run when needed. The recordings show earlier routes, including a single critic.</p>
     </section>
 
     <section id="app" aria-labelledby="app-title">
@@ -72,7 +73,7 @@
           <ul class="bullets">
             <li>Requires GitHub admin sign-in</li>
             <li>Starts a new Copilot Fusion session</li>
-            <li>Spends AIU from the server's Copilot account</li>
+            <li>Spends the host's Copilot AI credits</li>
             <li>Takes from seconds to several minutes</li>
             <li>Is saved when it ends, so anyone can replay it</li>
           </ul>
@@ -87,8 +88,8 @@
           </ul>
         </div>
       </div>
-      <p class="note">AIU (AI Units) count every token a model reads and writes. Only live runs spend them. Replays are public and free; accessibility checks are free but admin-only.</p>
-      <p class="note">Each model used is billed at its standard rate, with any applicable offer applied by Copilot. The launch announced a limited-time 30% model-cost discount for paid plans. This app displays SDK-reported usage and does not apply a second discount. Bundled recordings predate the launch and retain their original model IDs, tier labels and charges.</p>
+      <p class="note">AIU is the recordings' label for AI credits, not a token count. The SDK reports the charge; model rates differ. Only live runs spend credits, billed to the host's account or organization. Replays are public and free; fixed checks are free but admin-only.</p>
+      <p class="note">GitHub's <a href="https://docs.github.com/en/copilot/concepts/models/copilot-fusion#billing-for-copilot-fusion">billing guidance</a> lists a 30% discount on model costs for paid plans through December 31, 2026. The app does not apply a second discount. Bundled recordings retain their original tiers, model IDs and charges.</p>
     </section>
 
     <section id="workshop" aria-labelledby="workshop-title">
@@ -129,7 +130,7 @@
       <h3 id="step-checks">4. Run the checks</h3>
       <p class="note">Admin-only: use <strong>Admin sign-in</strong> on the dashboard. Audience members can read the check descriptions and snippets without running them.</p>
       <ol class="steps-list">
-        <li>Under <strong>Accessibility checks</strong>, select <strong>Run the checks</strong>.</li>
+        <li>Open <a href="/checks.html" target="_blank" rel="noopener">Accessibility checks (new tab)</a>, then select <strong>Run the checks</strong>. Your demo stays open.</li>
         <li>Compare <strong>Measured now</strong> with <strong>Built into the demo page</strong>.</li>
       </ol>
       <figure class="shot">
@@ -138,7 +139,7 @@
       <p class="note">Eight fixed Playwright scripts measure the demo page, with no model involved. "8 of 8" means each check found its problem, not that the page passes.</p>
 
       <h3 id="step-live">5. Run it live</h3>
-      <p class="callout warn"><strong>Admin-only. This spends AIU</strong> from the server's Copilot account. Sign in with GitHub as the admin to run it. Audience members replay existing runs instead.</p>
+      <p class="callout warn"><strong>Admin-only. This spends the host's Copilot AI credits.</strong> Sign in with GitHub as the admin to run it. Audience members replay existing runs instead.</p>
       <ol class="steps-list">
         <li>On the <strong>Cascade</strong> card, select <strong>Run live</strong> and confirm.</li>
         <li>Watch the route, the passes and the tool calls appear. Select <strong>Stop the run</strong> to end it early.</li>
@@ -176,6 +177,7 @@
         <li>In a new chat, select <strong>Copilot Fusion</strong>, choose <strong>High</strong> effort, and send <q>quickly test this page with the browser tools</q>.</li>
       </ol>
       <p class="note">This spends AIU from your own Copilot plan. Treat the result as a first pass, and still test with a keyboard and a screen reader.</p>
+      <p>The <a href="https://github.blog/changelog/2026-12-04-github-copilot-in-visual-studio-code-november-2026-releases/">VS Code Browser Use preview</a> can also drive your own Chrome or Edge with site approval. That's different from this workshop's isolated server browser; you don't need the extension to replay or host a demo.</p>
     </section>
   </main>
 

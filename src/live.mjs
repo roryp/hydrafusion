@@ -1,7 +1,7 @@
 // Runs one demo against Copilot Fusion through the Copilot SDK and records what chat would show:
 // the workflow Copilot Fusion picked, each pass as it runs, and what each pass cost.
 
-import { CopilotClient } from '@github/copilot-sdk';
+import { CopilotClient, RuntimeConnection } from '@microsoft/copilot-sdk';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -9,16 +9,10 @@ import path from 'node:path';
 import { ROOT, RUNS_DIR, isInside } from './paths.mjs';
 import { withoutAppSecrets } from './secrets.mjs';
 import { effortLabel } from './shared/demos.mjs';
+import { NANO_PER_AIU } from './shared/trace.mjs';
 
-// The SDK runtime still uses legacy protocol flags for Fusion orchestration.
-// Keep their wire names; the service decides which models your account can use.
-export const FUSION_FEATURE_FLAGS = {
-  HYDRAFUSION: true,
-  HYDRAFUSION_ROLLOUT: true,
-  HYDRAFUSION_PLAN_V2: true,
-};
-
-export const BROWSER_SERVER = 'browser';
+// Model providers reserve the "browser" tool namespace for their own tools.
+export const BROWSER_SERVER = 'workshop';
 
 // Playwright MCP provides the browser tools, the same set VS Code has built in.
 // browser_run_code_unsafe is left out because it runs code on the server, not in the page;
@@ -81,11 +75,11 @@ export function browserServerConfig(pageUrl, id = randomUUID()) {
 async function userMcpServerNames(client) {
   try {
     const { servers } = await client.rpc.mcp.config.list();
-    return Object.keys(servers ?? {}).filter((name) => name !== BROWSER_SERVER);
+    return Object.keys(servers ?? {});
   } catch {
     try {
       const file = path.join(os.homedir(), '.copilot', 'mcp-config.json');
-      return Object.keys(JSON.parse(await readFile(file, 'utf8')).mcpServers ?? {}).filter((name) => name !== BROWSER_SERVER);
+      return Object.keys(JSON.parse(await readFile(file, 'utf8')).mcpServers ?? {});
     } catch {
       return [];
     }
@@ -93,16 +87,19 @@ async function userMcpServerNames(client) {
 }
 
 async function modelCatalog(client) {
-  try {
-    const models = await client.listModels();
-    return Object.fromEntries(models.map((model) => {
-      const p = model.billing?.tokenPrices;
-      const prices = p ? { input: p.inputPrice, output: p.outputPrice, cacheRead: p.cacheReadPrice, cacheWrite: p.cacheWritePrice } : null;
-      return [model.id, { name: model.name, prices }];
-    }));
-  } catch {
-    return {};
-  }
+  const [models, { units }] = await Promise.all([client.listModels(), client.rpc.models.listTokenPriceUnits({})]);
+  const priceUnits = new Map(units.map(({ modelId, unit }) => [modelId, unit]));
+  return Object.fromEntries(models.map(({ id, name, billing }) => {
+    const p = billing?.tokenPrices;
+    const unit = priceUnits.get(id);
+    const scale = p?.batchSize > 0 && (unit === 'ai_credits' || unit === 'nano_aiu')
+      ? 1e6 / p.batchSize / (unit === 'nano_aiu' ? NANO_PER_AIU : 1) : null;
+    const prices = scale == null ? null : {
+      input: p.inputPrice == null ? null : p.inputPrice * scale,
+      output: p.outputPrice == null ? null : p.outputPrice * scale,
+    };
+    return [id, { name, prices }];
+  }));
 }
 
 function reject(feedback) {
@@ -161,6 +158,8 @@ function recordable(event, lastActivity) {
     case 'assistant.fusion_phase_completed':
     case 'assistant.fusion_phase_failed':
       return data;
+    case 'session.auto_mode_resolved':
+      return { chosenModel: data.chosenModel };
     case 'assistant.fusion_phase_activity': {
       if (data.activity !== 'model_output') return undefined;
       const now = Date.now();
@@ -180,11 +179,12 @@ function recordable(event, lastActivity) {
         cost: data.cost ?? null,
         initiator: data.initiator ?? null,
         effort: data.reasoningEffort ?? null,
-        inputTokens: data.inputTokens ?? 0,
-        outputTokens: data.outputTokens ?? 0,
-        cacheReadTokens: data.cacheReadTokens ?? 0,
-        cacheWriteTokens: data.cacheWriteTokens ?? 0,
-        tokenDetails: data.copilotUsage?.tokenDetails ?? [],
+        inputTokens: data.inputTokens ?? null,
+        outputTokens: data.outputTokens ?? null,
+        cacheReadTokens: data.cacheReadTokens ?? null,
+        cacheWriteTokens: data.cacheWriteTokens ?? null,
+        aiCreditsStatus: data.aiCreditsStatus,
+        tokenDetails: data.copilotUsage?.tokenDetails,
         totalNanoAiu: data.copilotUsage?.totalNanoAiu ?? null,
         durationMs: data.duration ?? null,
       };
@@ -211,7 +211,9 @@ function usedModels(events, catalog) {
     if (type === 'assistant.fusion_phase_started' || type === 'assistant.usage') ids.add(data.model);
     if (type === 'session.fusion_resolved') {
       for (const id of [data.primaryModel, data.secondaryModel, data.judgeModel, data.repairModel, data.fallbackModel]) if (id) ids.add(id);
+      for (const critic of data.critics ?? []) ids.add(critic.model);
     }
+    if (type === 'session.auto_mode_resolved') ids.add(data.chosenModel);
     if (type === 'session.fusion_route_failed') ids.add(data.fallbackModel);
   }
   return Object.fromEntries([...ids].filter((id) => catalog[id]).map((id) => [id, catalog[id]]));
@@ -248,9 +250,10 @@ export async function runLiveDemo(demo, { pageUrl, onEvent = () => {}, signal, a
   };
 
   const client = new CopilotClient({
-    logLevel: 'error',
-    env: withoutAppSecrets(process.env),
-    ...(auth.gitHubToken ? { gitHubToken: auth.gitHubToken, useLoggedInUser: false } : { useLoggedInUser: auth.useLoggedInUser }),
+    mode: 'coding-agent',
+    runtime: RuntimeConnection.forSpawnedStdio({ env: withoutAppSecrets(process.env) }),
+    observability: { logLevel: 'error' },
+    github: auth.gitHubToken ? { token: auth.gitHubToken, useLoggedInUser: false } : { useLoggedInUser: auth.useLoggedInUser },
   });
   let session;
   let catalog = {};
@@ -261,7 +264,12 @@ export async function runLiveDemo(demo, { pageUrl, onEvent = () => {}, signal, a
     if (!auth.enabled) throw new Error('Live runs need a GitHub token with Copilot access. Set COPILOT_GITHUB_TOKEN.');
     if (signal?.aborted) throw new Error('Cancelled before the run started.');
     await client.start();
-    catalog = await modelCatalog(client);
+    let catalogNote;
+    try {
+      catalog = await modelCatalog(client);
+    } catch (err) {
+      catalogNote = `Model catalog unavailable: ${err.message}. The trace will use model IDs without list prices.`;
+    }
     emit('run.started', {
       demoId: demo.id,
       title: demo.title,
@@ -273,18 +281,22 @@ export async function runLiveDemo(demo, { pageUrl, onEvent = () => {}, signal, a
       source: 'live',
       startedAt: startedAt.toISOString(),
       models: catalog,
+      note: catalogNote,
     });
 
+    const servers = demo.sharePage ? { [BROWSER_SERVER]: browserServerConfig(pageUrl, id) } : {};
     session = await client.createSession({
       model: demo.model,
-      featureFlags: FUSION_FEATURE_FLAGS,
-      enableExperimentalMode: true,
+      github: { capi: { fusionTier: demo.tier.toLowerCase() } },
       clientName: 'copilot-fusion-demos',
       workingDirectory: ROOT,
-      systemMessage: { mode: 'append', content: READ_ONLY_NOTE },
-      disabledMcpServers: await userMcpServerNames(client),
-      mcpServers: { [BROWSER_SERVER]: browserServerConfig(pageUrl, id) },
-      onPermissionRequest: readOnlyPermissions,
+      systemMessage: { mode: 'append', content: demo.sharePage ? READ_ONLY_NOTE : 'Answer directly without using tools.' },
+      ...(!demo.sharePage && { tools: { availableTools: [] } }),
+      mcp: {
+        disabledServers: (await userMcpServerNames(client)).filter((name) => !Object.hasOwn(servers, name)),
+        servers,
+      },
+      permissions: { onRequest: demo.sharePage ? readOnlyPermissions : () => reject('No tools are enabled for this demo.') },
     });
 
     const lastActivity = new Map();

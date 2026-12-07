@@ -2,20 +2,23 @@
 
 GitHub Copilot Fusion is a generally available model router and orchestrator, not a single model. It combines Project HydraFusion's multi-model orchestration with Copilot's automatic model selection. In this workshop, you'll use it to inspect a page with accessibility problems built in, watch the models work, and compare their results and costs.
 
-The [October 28, 2026 launch announcement](https://github.blog/changelog/2026-10-28-route-and-orchestrate-models-with-github-copilot-fusion/) introduces three effort levels:
+**Workshop update: December 7, 2026.** Choose **Copilot Fusion** in a supported client's model picker, then choose an effort level. The [Fusion guide](https://docs.github.com/en/copilot/concepts/models/copilot-fusion) lists these selectable tiers:
 
-| Effort level | Priority |
-|---|---|
-| Fusion Standard | Versatile models for everyday coding |
-| Fusion High | Capable models for challenging tasks and deeper reasoning |
-| Fusion Max | The most capable models for demanding tasks and complex reasoning |
+| Effort | What it does | Plans |
+|---|---|---|
+| Standard | Selects one model for everyday work | All Copilot plans |
+| High | Can add review passes for harder tasks | Pro+, Max, Business, Enterprise |
+| Max | Prioritizes the most capable models for demanding reasoning | Pro+, Max, Business, Enterprise |
 
-Select **Copilot Fusion** in the model picker, then choose an effort level. It is available on all Copilot plans in Visual Studio Code, the GitHub Copilot app, Copilot CLI and JetBrains IDEs. Update your client first. Enterprise and organization model policies still control which models it can use.
+Fusion is available in VS Code, Visual Studio, JetBrains IDEs, Copilot CLI, the Copilot app, GitHub.com and GitHub Mobile. **Fusion Fast** is automatic in VS Code inline chat, not a fourth picker option. Organization and enterprise policies can narrow the model pool or make a tier unavailable.
 
-**Live demo:** https://aka.ms/hydrafusion  
-**Slides:** [GitHub Copilot Fusion and accessibility testing](slides/copilot-fusion-101.pdf)
+The [November 17 Fusion update](https://github.blog/changelog/2026-11-17-github-copilot-fusion-updates-more-availability-benchmarks-and-models/) added MAI Code 2 to Standard, GPT-6.1 Terra to High and Claude Sonnet 5.5 to Max. These are candidates, not fixed routes. GitHub also reported a 71.2% resolution rate for Max on Terminal-Bench 4.1. That measures terminal tasks, not the accuracy or cost of this accessibility audit.
 
-The live-demo short link and repository URL retain their existing addresses; rebranding the workshop does not rename external resources.
+**Local models (opt-in preview):** Standard can choose an eligible on-device model in supported clients. The [local routing announcement](https://github.blog/changelog/2026-10-28-github-copilot-fusion-now-supports-selection-of-local-models/) describes managed MAI Code 1.1 Flash on supported Windows devices and manually configured models such as Qwen3.8 Flash Next in the CLI. Routing still happens in the cloud. The hosted workshop does not use a participant's hardware.
+
+**Open the demo:** [Start a local dashboard](#run-your-own-copy-locally), or use the Azure dashboard URL supplied by your facilitator.
+
+**Workshop slides:** [Download the editable PowerPoint](slides/copilot-fusion-101.pptx) with speaker notes, current plan availability, and measured December runs. The [October launch PDF](slides/copilot-fusion-101.pdf) is archived for comparison.
 
 Audience members replay existing recordings without spending AIU. Only the GitHub admin can start live audits or run the fixed checks. Follow the SDK and browser-tool code, and optionally host the workshop on Azure.
 
@@ -28,7 +31,7 @@ Audience members replay existing recordings without spending AIU. Only the GitHu
 
 ## 1. Open the app
 
-Use the **live demo** above to join a hosted workshop; no local setup or sign-in is needed for replays. The main page keeps recordings, check descriptions and results together. Its **Tutorials** link opens a short workshop, with screenshots, on Copilot Fusion, live runs and replays, and the browser tools.
+For a hosted workshop, open your facilitator's dashboard URL; no local setup or sign-in is needed for replays. The main page shows demos, recordings and costs. **Accessibility checks** opens the preview, snippets and results in a separate tab without interrupting a replay. **Tutorials** opens a short workshop on Copilot Fusion and the browser tools.
 
 ### Run your own copy locally
 
@@ -62,7 +65,7 @@ Look for these differences:
 | Pattern | What happens |
 |---|---|
 | Single | One solver does the work |
-| Critique | A solver drafts, a critic reviews, and the original solver revises if needed |
+| Critique | A solver drafts, independent critics can review in parallel, and the solver uses their combined feedback to revise if needed |
 | Cascade | A solver answers, a judge scores it, and a stronger model repairs it if needed |
 
 Reference recordings may not include every router score or token-level detail. The bundled recordings predate general availability and retain their original SDK identifiers, tier labels and charges. The old Default tier corresponds to Fusion High; it does not mean Fusion Standard. Their models and prices are historical examples, not a promise of what a new run will use.
@@ -79,7 +82,7 @@ npm run demo -- all --replay reference
 
 **Hosted dashboard: admin-only.** Sign in with GitHub using **Admin sign-in** first. Audience members can read the expected results and snippets, but cannot execute the checks.
 
-1. Expand **Preview the demo page** under **Accessibility checks**. The page is intentionally inaccessible.
+1. Select **Accessibility checks** in the dashboard navigation. In the new tab, expand **Preview the demo page**. The page is intentionally inaccessible.
 2. Select **Run the checks**.
 3. Compare **Measured now** with **Built into the demo page**.
 4. Open **Show the snippet** on a row to inspect the code behind the result.
@@ -100,19 +103,19 @@ npm run checks
 
 **Hosted dashboard: admin-only.** Only the configured GitHub admin sees **Run live**. Audience members use the replay buttons instead.
 
-**Live runs spend AIU from the Copilot account used by the server.** In a hosted workshop, that is the host's account, not each participant's.
+**Live runs spend the host's Copilot AI credits**, not each participant's. The tables label these credits **AIU**, the unit used in the recordings.
 
-Copilot Fusion bills each model it uses at that model's standard rate. The launch announced a limited-time **30% model-cost discount on paid plans**; consult the announcement for the offer. This app displays SDK-reported usage without adding its own discount or repricing historical recordings.
+There is no separate Fusion charge. GitHub bills the models used and lists a **30% discount on model costs for paid plans through December 31, 2026** in its [billing guidance](https://docs.github.com/en/copilot/concepts/models/copilot-fusion#billing-for-copilot-fusion). The app shows SDK-reported charges; it doesn't apply a discount itself or reprice recordings. For account-level reporting rather than one workshop run, the [December 2 billing API update](https://github.blog/changelog/2026-12-02-per-model-token-breakdown-in-the-ai-usage-rest-api/) adds per-model raw token counts, generally from December 1. Those counts are not discounted charges.
 
 The cards send these prompts in fresh sessions:
 
 | Demo card | Effort | Prompt |
 |---|---|---|
-| Single | Fusion High | In one sentence, what does WCAG 1.1.1 require? No tools. |
+| Single | Fusion Standard | In one sentence, what does WCAG 1.1.1 require? No tools. |
 | Critique | Fusion Max | Audit this page for WCAG 2.2 AA. Don't change any files. List each problem and the rule it breaks. |
 | Cascade | Fusion High | quickly test this page with the browser tools |
 
-These effort choices preserve the original demos' routing behavior; they are not a mapping of effort levels to patterns. Fusion Standard is also available in Copilot clients.
+Single now uses Standard so it works on every plan with Fusion access. Its historical replays retain the effort originally used. High and Max can still select Single; a card name never forces the router to choose a review pattern.
 
 1. Try **Run live** on **Single** first to see a short text-only request. It does not audit the page.
 2. Run **Cascade** to let the model inspect the demo page with browser tools.
@@ -146,7 +149,7 @@ The app uses **plain JavaScript running on Node.js**. No JavaScript framework is
 |---|---|---|
 | Dashboard | HTML, CSS and vanilla JavaScript | [public/app.js](public/app.js) |
 | Web server | Node.js 22 and its built-in HTTP server | [src/server.mjs](src/server.mjs) |
-| Copilot sessions | The official `@github/copilot-sdk` npm package | [src/live.mjs](src/live.mjs) |
+| Copilot sessions | Microsoft Copilot SDK v2 (`@microsoft/copilot-sdk`) | [src/live.mjs](src/live.mjs) |
 | Browser tools | Playwright MCP controlling Chrome | [src/browser-mcp.mjs](src/browser-mcp.mjs) |
 
 ![The dashboard talks to a Node.js server and Copilot SDK in an Azure Container App. The SDK connects to GitHub Copilot Fusion, while Playwright drives headless Chrome to test the demo page.](docs/architecture.png)
@@ -162,13 +165,21 @@ The app uses **plain JavaScript running on Node.js**. No JavaScript framework is
 Here is the core SDK call sequence, simplified. The options, handler and timeout come from the live runner:
 
 ```javascript
-import { CopilotClient } from '@github/copilot-sdk';
+import { CopilotClient, RuntimeConnection } from '@microsoft/copilot-sdk';
 
-const client = new CopilotClient(clientOptions);
+const client = new CopilotClient({
+  mode: 'coding-agent',
+  runtime: RuntimeConnection.forSpawnedStdio({ env: withoutAppSecrets(process.env) }),
+  github: githubAuth,
+});
 await client.start();
 
 try {
-  const session = await client.createSession(sessionOptions);
+  const session = await client.createSession({
+    ...sessionOptions,
+    model: 'fusion',
+    github: { capi: { fusionTier: 'high' } },
+  });
   session.on(onEvent);
   await session.sendAndWait({ prompt: demo.prompt }, RUN_TIMEOUT_MS);
 } finally {
@@ -176,11 +187,11 @@ try {
 }
 ```
 
-The session options select the effort's SDK routing identifier and configure the browser tools, read-only permissions and runtime feature flags. Each live run gets its own session.
+Each live run gets its own session and child runtime. [SDK v2](https://github.com/microsoft/copilot-sdk/releases/tag/v2.0.0) defaults to running in the host process; this server explicitly uses spawned stdio so it can filter the child's environment and stop one run independently. Browser tools live under `mcp.servers`; `permissions.onRequest` enforces read-only access.
 
 ### SDK and replay compatibility
 
-The current SDK runtime retains the pre-launch wire identifiers: `auto` for Fusion Standard, `hydrafusion` for Fusion High, and `hydrafusion-max` for Fusion Max. The `HYDRAFUSION`, `HYDRAFUSION_ROLLOUT` and `HYDRAFUSION_PLAN_V2` feature-flag keys are also SDK protocol names, not public product names. Do not mechanically rename these values or the `session.fusion_*` / `assistant.fusion_*` event types. They are centralized in [src/shared/demos.mjs](src/shared/demos.mjs) and [src/live.mjs](src/live.mjs).
+New runs request `model: 'fusion'` with `github.capi.fusionTier` set to `standard`, `high` or `max`. They do not force preview rollout flags or pin any of the announced models. A Single turn can report the chosen model and usage without emitting separate phase events. In Critique, reviewers are identified by phase ID, not model name: two critics can use the same model.
 
 Recorded events and original recording titles remain unchanged so their routing, models and billing can still be inspected faithfully. The viewer translates the old Default effort label to Fusion High. Existing tabs migrate their saved live-run pointer to `copilot-fusion.live-run` when resumed.
 
@@ -193,12 +204,12 @@ Recorded events and original recording titles remain unchanged so their routing,
 The session configuration in [src/live.mjs](src/live.mjs) includes:
 
 ```javascript
-mcpServers: {
-  browser: browserServerConfig(pageUrl, id)
+mcp: {
+  servers: { workshop: browserServerConfig(pageUrl, id) }
 }
 ```
 
-The model requests a tool, Playwright performs the action in Chrome, and the observations return to the model. The model can request further checks before reporting problems and relevant WCAG rules.
+The two audit cards register Playwright under `workshop`, not the provider-reserved `browser` namespace. The text-only Single card has no tools. When an audit requests a tool, Playwright performs the action in Chrome and returns its observations to the model. A Single workflow can use tools without emitting separate passes; the viewer lists those calls under **Tool calls**.
 
 | Model requests | What actually happens |
 |---|---|
@@ -224,7 +235,11 @@ You need an Azure subscription, the Azure Developer CLI (`azd`) and the GitHub C
 azd up
 ```
 
-Open the dashboard URL printed after deployment. The [preprovision hook](infra/hooks/preprovision.mjs) uses your GitHub CLI sign-in for live runs unless you've supplied a fine-grained token.
+Open the dashboard URL printed after deployment. The [preprovision hook](infra/hooks/preprovision.mjs) uses your GitHub CLI sign-in unless you've supplied a fine-grained token or a GitHub App installation token.
+
+If a new environment cannot create a user-assigned managed identity, run `azd env set AZURE_REGISTRY_IDENTITY system` before `azd up`. The template provisions the app with its public placeholder first, then grants the app's own identity `AcrPull` on the private registry before deploying the workshop image. Neither mode needs registry passwords. Leave the setting unchanged for an existing deployment.
+
+**Organization-billed alternative:** GitHub made [server-to-server Copilot authentication generally available on December 3](https://github.blog/changelog/2026-12-03-github-copilot-server-to-server-authentication-is-now-generally-available/). An organization owner can allow an installed GitHub App with read-only **Copilot Requests** permission. Supply its installation token via `COPILOT_GITHUB_TOKEN`; live inference is then billed to that organization under its policies. Installation tokens expire after one hour. The workshop does **not** mint or renew them: supply a fresh token before starting a terminal run or rotate it in the hosted service. See the [setup and refresh instructions](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/server-to-server-tokens). This does not grant anyone dashboard admin access.
 
 **Audience access is replay-only.** Live runs, live-run controls and accessibility-check execution are protected by the server, not just hidden buttons. Signing in with another GitHub account does not grant admin access.
 

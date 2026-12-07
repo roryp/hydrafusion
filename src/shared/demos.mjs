@@ -1,12 +1,7 @@
 // The three demos, and the names Copilot Fusion uses for its patterns and passes.
 // Shared by Node and the browser.
 
-// These SDK routing identifiers retain their pre-launch names.
-export const TIERS = {
-  Standard: 'auto',
-  High: 'hydrafusion',
-  Max: 'hydrafusion-max',
-};
+const MODEL = 'fusion';
 
 export function effortLabel(tier) {
   return `Fusion ${tier === 'Default' ? 'High' : tier} effort`;
@@ -16,8 +11,8 @@ export const DEMOS = [
   {
     id: 'single',
     title: 'Single',
-    tier: 'High',
-    model: TIERS.High,
+    tier: 'Standard',
+    model: MODEL,
     expectedPattern: 'single',
     prompt: 'In one sentence, what does WCAG 1.1.1 require? No tools.',
     sharePage: false,
@@ -26,7 +21,7 @@ export const DEMOS = [
     id: 'critique',
     title: 'Critique',
     tier: 'Max',
-    model: TIERS.Max,
+    model: MODEL,
     expectedPattern: 'critique',
     prompt: "Audit this page for WCAG 2.2 AA. Don't change any files. List each problem and the rule it breaks.",
     sharePage: true,
@@ -35,7 +30,7 @@ export const DEMOS = [
     id: 'cascade',
     title: 'Cascade',
     tier: 'High',
-    model: TIERS.High,
+    model: MODEL,
     expectedPattern: 'cascade',
     prompt: 'quickly test this page with the browser tools',
     sharePage: true,
@@ -51,11 +46,11 @@ export const PATTERNS = {
   },
   critique: {
     name: 'Critique',
-    hint: 'Using Critique: a solver will draft a result, a critic will review it, and the original solver will revise it if needed.',
+    hint: 'A solver drafts the answer. Critics review it independently, and the solver can revise it using their combined feedback.',
     steps: [
       { kind: 'draft', pass: 'First', title: 'Draft', detail: 'solver' },
-      { kind: 'critic', pass: 'Critique', title: 'Critic reviews', detail: 'read-only', review: true },
-      { kind: 'revision', pass: 'Revision', title: 'Revise', detail: 'same solver, if the critic asks', conditional: true },
+      { kind: 'critic', pass: 'Critique', title: 'Independent reviews', detail: 'read-only, in parallel', review: true },
+      { kind: 'revision', pass: 'Revision', title: 'Revise', detail: 'same solver, if needed', conditional: true },
     ],
   },
   cascade: {
@@ -79,12 +74,11 @@ export const PASS_LABELS = {
   follow_up: 'Follow-up',
 };
 
-// Price per token compared with new input, for the same model.
 export const TOKEN_TYPES = [
-  { type: 'cache_read', label: 'Read from cache', relative: '0.05× to 0.1×' },
-  { type: 'input', label: 'New input', relative: '1×' },
-  { type: 'cache_write', label: 'Written to cache', relative: '1.25×' },
-  { type: 'output', label: 'Output', relative: '5×' },
+  { type: 'cache_read', label: 'Read from cache' },
+  { type: 'input', label: 'New input (not cached)' },
+  { type: 'cache_write', label: 'Written to cache' },
+  { type: 'output', label: 'Output' },
 ];
 
 export function patternName(pattern) {

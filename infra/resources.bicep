@@ -6,6 +6,7 @@ param tags object
 param resourceToken string
 
 param webImageName string
+param useSystemIdentity bool
 
 @secure()
 param copilotGitHubToken string
@@ -46,17 +47,17 @@ resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
   }
 }
 
-resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (!useSystemIdentity) {
   name: 'id-web-${resourceToken}'
   location: location
   tags: tags
 }
 
-resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!useSystemIdentity) {
   name: guid(registry.id, identity.id, acrPullRoleId)
   scope: registry
   properties: {
-    principalId: identity.properties.principalId
+    principalId: identity!.properties.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', acrPullRoleId)
   }
@@ -84,15 +85,31 @@ var secrets = concat(
 )
 var secretEnv = empty(copilotGitHubToken) ? [] : [{ name: 'COPILOT_GITHUB_TOKEN', secretRef: 'copilot-github-token' }]
 
+module systemRegistryAccess 'system-registry-access.bicep' = if (useSystemIdentity) {
+  name: 'system-registry-access'
+  params: {
+    location: location
+    tags: tags
+    webName: webName
+    managedEnvironmentId: environment.id
+    registryName: registry.name
+    acrPullRoleId: acrPullRoleId
+    placeholderImage: placeholderImage
+    bootstrap: empty(webImageName)
+  }
+}
+
 resource web 'Microsoft.App/containerApps@2024-03-01' = {
   name: webName
   location: location
   tags: union(tags, { 'azd-service-name': 'web' })
-  identity: {
+  identity: useSystemIdentity ? {
+    type: 'SystemAssigned'
+  } : {
     type: 'UserAssigned'
     userAssignedIdentities: { '${identity.id}': {} }
   }
-  dependsOn: [acrPull]
+  dependsOn: [acrPull, systemRegistryAccess]
   properties: {
     managedEnvironmentId: environment.id
     configuration: {
@@ -106,7 +123,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: registry.properties.loginServer
-          identity: identity.id
+          identity: useSystemIdentity ? 'system' : identity.id
         }
       ]
       secrets: secrets

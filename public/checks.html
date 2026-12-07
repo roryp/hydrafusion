@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Accessibility checks | GitHub Copilot Fusion demos</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/checks.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#testing">Skip to the checks</a>
+  <header class="masthead">
+    <div class="wrap">
+      <p class="eyebrow">GitHub Copilot Fusion demos</p>
+      <h1>Accessibility checks</h1>
+      <p class="subtitle">Compare eight Playwright checks with the problems built into the demo page. No AI credits are used.</p>
+      <nav aria-label="Workshop">
+        <ul class="agenda">
+          <li><a href="/#try">Back to demos</a></li>
+          <li><a href="/tutorials.html#step-checks">Checks tutorial</a></li>
+          <li id="admin-sign-in" hidden><a href="/.auth/login/github?post_login_redirect_uri=/checks.html">Admin sign-in</a></li>
+          <li id="admin-sign-out" hidden><a href="/.auth/logout?post_logout_redirect_uri=/checks.html">Sign out</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="testing" aria-labelledby="testing-title">
+      <h2 id="testing-title">Check results</h2>
+      <details class="panel">
+        <summary>Preview the demo page</summary>
+        <figure class="demo-figure">
+          <iframe src="/demo-page/" title="Demo page with accessibility problems built in" width="380" height="440" loading="lazy"></iframe>
+          <figcaption>A demo page with problems built in. <a href="/demo-page/" target="_blank" rel="noopener noreferrer">Open the demo page in a new tab</a></figcaption>
+        </figure>
+      </details>
+      <p><button type="button" id="run-checks" class="button" hidden disabled>Run the checks</button> <span id="checks-status" class="muted" role="status"></span></p>
+      <div class="table-scroll" role="region" aria-label="Accessibility check results" tabindex="0">
+        <table class="grid checks">
+          <thead>
+            <tr><th scope="col">Check</th><th scope="col">How</th><th scope="col">Built into the demo page</th><th scope="col">Measured now</th></tr>
+          </thead>
+          <tbody id="checks-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,22 +1,53 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
-import { FUSION_FEATURE_FLAGS, browserServerConfig, runLiveDemo } from '../src/live.mjs';
+import { CopilotClient } from '@microsoft/copilot-sdk';
+import { browserServerConfig, runLiveDemo } from '../src/live.mjs';
 import { RUNS_DIR } from '../src/paths.mjs';
-import { DEMOS, TIERS, effortLabel } from '../src/shared/demos.mjs';
+import { DEMOS, effortLabel } from '../src/shared/demos.mjs';
 
-test('Fusion effort names preserve the SDK routing identifiers and original demo choices', () => {
-  assert.deepEqual(TIERS, { Standard: 'auto', High: 'hydrafusion', Max: 'hydrafusion-max' });
-  assert.deepEqual(DEMOS.map(({ id, tier, model }) => ({ id, tier, model })), [
-    { id: 'single', tier: 'High', model: TIERS.High },
-    { id: 'critique', tier: 'Max', model: TIERS.Max },
-    { id: 'cascade', tier: 'High', model: TIERS.High },
-  ]);
-  assert.equal(effortLabel('Standard'), 'Fusion Standard effort');
-  assert.equal(effortLabel('High'), 'Fusion High effort');
-  assert.equal(effortLabel('Max'), 'Fusion Max effort');
+test('live cards select v2 Fusion tiers, isolate MCP and retain the price units for planned critics', async (t) => {
+  const proto = CopilotClient.prototype;
+  t.mock.method(proto, 'start', async () => {});
+  t.mock.method(proto, 'stop', async () => {});
+  t.mock.method(proto, 'listModels', async () => ['reviewer', 'solver'].map((id) => ({
+    id, name: id, billing: { tokenPrices: { inputPrice: 500, batchSize: 1000 } },
+  })));
+  t.mock.getter(proto, 'rpc', () => ({
+    models: { listTokenPriceUnits: async () => ({ units: [{ modelId: 'reviewer', unit: 'nano_aiu' }, { modelId: 'solver', unit: 'ai_credits' }] }) },
+    mcp: { config: { list: async () => ({ servers: { personal: {}, browser: {}, workshop: {} } }) } },
+  }));
+  const tiers = [];
+  t.mock.method(proto, 'createSession', async (options) => {
+    tiers.push(options.github.capi.fusionTier);
+    assert.equal(options.model, 'fusion');
+    const browserRequest = (serverName) => options.permissions.onRequest({ kind: 'mcp', serverName }).kind;
+    assert.equal(browserRequest('browser'), 'reject');
+    if (options.github.capi.fusionTier === 'standard') {
+      assert.deepEqual(options.tools.availableTools, []);
+      assert.deepEqual(options.mcp.servers, {});
+      assert.deepEqual(options.mcp.disabledServers, ['personal', 'browser', 'workshop']);
+      assert.equal(browserRequest('workshop'), 'reject');
+    } else {
+      assert.deepEqual(options.mcp.disabledServers, ['personal', 'browser']);
+      assert.deepEqual(Object.keys(options.mcp.servers), ['workshop']);
+      assert.ok(options.mcp.servers.workshop.tools.includes('browser_snapshot'));
+      assert.equal(browserRequest('workshop'), 'approve-once');
+    }
+    assert.equal(options.permissions.onRequest({ kind: 'shell' }).kind, 'reject');
+    return {
+      on(listener) { listener({ type: 'session.fusion_resolved', data: { primaryModel: 'solver', critics: [{ model: 'reviewer', phaseId: 'c1' }] } }); },
+      sendAndWait: async () => {}, disconnect: async () => {},
+    };
+  });
+  for (const demo of DEMOS) {
+    const run = await runLiveDemo(demo, { auth: { enabled: true, useLoggedInUser: false } });
+    assert.equal(run.events.at(-1).data.ok, true, run.events.at(-1).data.error);
+    assert.equal(run.events[0].data.models.reviewer.prices.input, 0.0005);
+    assert.equal(run.events[0].data.models.solver.prices.input, 500000);
+  }
+  assert.deepEqual(tiers, ['standard', 'max', 'high']);
   assert.equal(effortLabel('Default'), 'Fusion High effort');
-  assert.deepEqual(FUSION_FEATURE_FLAGS, { HYDRAFUSION: true, HYDRAFUSION_ROLLOUT: true, HYDRAFUSION_PLAN_V2: true });
 });
 
 test('same-demo runs in the same millisecond have distinct recording IDs', async (t) => {

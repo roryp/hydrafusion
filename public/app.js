@@ -1,4 +1,4 @@
-import { CHECKS } from '/shared/checks.mjs';
+import { $, h, fetchConfig, renderAccountLinks } from './ui.js';
 import { DEMOS, PATTERNS, TOKEN_TYPES, effortLabel, patternName } from '/shared/demos.mjs';
 import {
   NANO_PER_AIU,
@@ -15,10 +15,12 @@ import {
   formatScores,
   isFinished,
   modelName,
+  phaseAiu,
   phaseEffort,
   pipeline,
   reviewSummary,
   selectedWorkflow,
+  tokenBreakdown,
   toolsForPhase,
   totals,
 } from '/shared/trace.mjs';
@@ -37,9 +39,6 @@ const STATE_LABELS = {
   'not-run': 'Did not run',
 };
 
-// Price per token compared with new input. Bar widths are relative to output (5×).
-const RELATIVE_PRICE = { cache_read: 0.1, input: 1, cache_write: 1.25, output: 5 };
-
 // The viewer has two views, so you can replay a recorded run while a live run keeps going.
 const state = {
   views: { live: null, replay: null },
@@ -48,28 +47,11 @@ const state = {
   startingLive: false,
   replay: null,
   recordings: [],
-  checking: false,
   config: null,
   liveMessage: null,
 };
 
-const $ = (selector, root = document) => root.querySelector(selector);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function h(tag, attrs, ...children) {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs ?? {})) {
-    if (value == null || value === false) continue;
-    if (key === 'class') el.className = value;
-    else if (key.startsWith('on') && typeof value === 'function') el.addEventListener(key.slice(2), value);
-    else el.setAttribute(key, value === true ? '' : String(value));
-  }
-  for (const child of children.flat(Infinity)) {
-    if (child == null || child === false || child === '') continue;
-    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
-  }
-  return el;
-}
 
 const truncate = (text, max) => (text && text.length > max ? `${text.slice(0, max - 1)}…` : text ?? '');
 const plural = (n, singular, pluralForm = `${singular}s`) => `${n} ${n === 1 ? singular : pluralForm}`;
@@ -116,14 +98,12 @@ function render() {
 
 async function loadConfig({ resume = false } = {}) {
   try {
-    const res = await fetch('/api/config', { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    state.config = await res.json();
+    state.config = await fetchConfig();
   } catch (err) {
     state.config = null;
     showLiveMessage(`Could not load server access: ${err.message}`);
   }
-  renderAccessControls();
+  renderAccountLinks(state.config?.access);
   renderLiveNote();
   renderCards();
   updateControls();
@@ -144,15 +124,6 @@ function isAdmin() {
   return state.config?.access?.admin === true;
 }
 
-function renderAccessControls() {
-  const access = state.config?.access;
-  $('#admin-sign-in').hidden = !access?.signInEnabled || access.signedIn;
-  $('#admin-sign-out').hidden = !access?.signedIn;
-  $('#run-checks').hidden = !isAdmin();
-  $('#run-checks').disabled = !isAdmin() || state.checking;
-  if (!isAdmin()) $('#checks-status').textContent = 'Only the admin can run these checks.';
-}
-
 function canStartLive() {
   const live = state.config?.live;
   return isAdmin() && !!live?.enabled && live.remainingToday !== 0 && !state.live && !state.startingLive;
@@ -168,7 +139,7 @@ function renderLiveNote() {
   else if (!live.enabled) text = `${live.reason} Replays and checks still work.`;
   else if (live.remainingToday === 0) text = `This server has started its ${live.dailyLimit} live runs for today. Replays and checks still work.`;
   else {
-    text = `Live runs spend AIU from this server's Copilot account. Up to ${live.concurrencyLimit} can run at once. Each tab follows its own run; replays are free.`;
+    text = `Live runs spend the host's Copilot AI credits. Up to ${live.concurrencyLimit} can run at once. Each tab follows its own run; replays are free.`;
     if (live.remainingToday != null) text += ` ${plural(live.remainingToday, 'live run')} left today.`;
   }
   note.textContent = text;
@@ -183,7 +154,7 @@ function showLiveMessage(message) {
 // The request, router and plan boxes
 
 function stepEffort(trace, step) {
-  return step.phase ? phaseEffort(trace, step.phase) : effortsFromRule(trace.plan)[step.kind] ?? null;
+  return step.phase ? phaseEffort(trace, step.phase) : step.critic?.reasoningEffort ?? effortsFromRule(trace.plan)[step.kind] ?? null;
 }
 
 function renderFlow() {
@@ -219,6 +190,8 @@ function renderFlow() {
         trace.route?.policy ? `${trace.route.policy} policy` : null,
       ].filter(Boolean).join(', ')),
     );
+  } else if (trace.autoModel) {
+    router.replaceChildren(h('p', {}, `Selected ${modelName(trace, trace.autoModel)}.`));
   } else if (trace.plan) {
     router.replaceChildren(h('p', { class: 'muted' }, 'This run didn’t record the router’s scores.'));
   } else {
@@ -259,11 +232,11 @@ function renderPatternStates() {
     const active = row.dataset.pattern === pattern;
     row.classList.toggle('active', active);
     for (const box of row.querySelectorAll('.step')) {
-      const step = active ? steps.find((s) => s.kind === box.dataset.kind) : null;
-      box.className = `step${box.dataset.conditional ? ' conditional' : ''}${step ? ` state-${step.state}` : ''}`;
-      $('.live', box).textContent = step
-        ? [step.model ? modelName(trace, step.model) : null, STATE_LABELS[step.state]].filter(Boolean).join(' · ')
-        : '';
+      const matches = active ? steps.filter((s) => s.kind === box.dataset.kind) : [];
+      const states = new Set(matches.map((s) => s.state));
+      box.className = `step${box.dataset.conditional ? ' conditional' : ''}${states.size === 1 ? ` state-${matches[0].state}` : ''}`;
+      $('.live', box).replaceChildren(...matches.map((step) => h('span', { class: 'step-status' },
+        [matches.length > 1 ? step.pass : null, step.model ? modelName(trace, step.model) : null, STATE_LABELS[step.state]].filter(Boolean).join(' · '))));
     }
   }
 }
@@ -274,86 +247,17 @@ function buildTokenPrices() {
   $('#token-prices').replaceChildren(...TOKEN_TYPES.map((type) =>
     h('tr', { 'data-type': type.type },
       h('th', { scope: 'row' }, type.label),
-      h('td', {},
-        h('span', { class: 'bar-cell' },
-          h('span', { class: 'price-bar', style: `width:${Math.max(4, (RELATIVE_PRICE[type.type] / 5) * 260)}px`, 'aria-hidden': 'true' }),
-          type.relative)),
       h('td', { 'data-role': 'live', class: 'muted' }, '—'))));
 }
 
 function renderTokenPrices() {
   const trace = shownTrace();
-  const byType = {};
-  for (const call of trace?.usage ?? []) {
-    for (const d of call.tokenDetails ?? []) {
-      const entry = (byType[d.tokenType] ??= { tokens: 0, nano: 0 });
-      entry.tokens += d.tokenCount;
-      entry.nano += (d.tokenCount * d.costPerBatch) / d.batchSize;
-    }
-  }
+  const byType = tokenBreakdown(trace?.usage ?? []);
   for (const row of document.querySelectorAll('#token-prices tr')) {
     const entry = byType[row.dataset.type];
     $('[data-role="live"]', row).textContent = entry
-      ? `${formatNumber(entry.tokens)} tokens, ${formatAiu(entry.nano / NANO_PER_AIU)} AIU`
+      ? `${formatNumber(entry.tokens)} tokens${entry.nano == null ? '' : `, ${formatAiu(entry.nano / NANO_PER_AIU)} AIU`}`
       : trace?.meta?.source === 'reference' ? 'Not recorded' : '—';
-  }
-}
-
-// The accessibility checks
-
-function buildChecks() {
-  $('#checks-body').replaceChildren(...CHECKS.map((check) =>
-    h('tr', { 'data-check': check.id },
-      h('th', { scope: 'row' }, check.check),
-      h('td', {}, check.how),
-      h('td', {}, check.expected),
-      h('td', { class: 'measured' },
-        h('span', { 'data-role': 'measured', class: 'muted' }, 'Not run yet'),
-        h('details', { 'data-file': check.file },
-          h('summary', {}, `Show the snippet (${check.file})`),
-          h('pre', {}, h('code', {}, 'Loading…')))))));
-
-  for (const details of document.querySelectorAll('#checks-body details')) {
-    details.addEventListener('toggle', async () => {
-      if (!details.open || details.dataset.loaded) return;
-      const res = await fetch(`/checks/${details.dataset.file}`);
-      $('code', details).textContent = res.ok ? await res.text() : 'Couldn’t load the snippet.';
-      details.dataset.loaded = '1';
-    });
-  }
-}
-
-async function runChecks() {
-  if (state.checking) return;
-  if (!isAdmin()) {
-    announce('Only the admin can run these checks.');
-    return;
-  }
-  state.checking = true;
-  const button = $('#run-checks');
-  const status = $('#checks-status');
-  button.disabled = true;
-  status.textContent = 'Running the snippets in a browser…';
-  try {
-    const res = await fetch('/api/checks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    const body = await res.json();
-    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-    for (const result of body.results) {
-      const cell = $(`#checks-body tr[data-check="${result.id}"] [data-role="measured"]`);
-      cell.className = result.matchesExpected ? 'match' : 'mismatch';
-      cell.replaceChildren(
-        result.matchesExpected ? '✔ ' : '✖ ',
-        h('span', { class: 'visually-hidden' }, result.matchesExpected ? 'Found as expected: ' : 'Not as expected: '),
-        result.error ? `Error: ${result.error}` : result.measured,
-      );
-    }
-    const matches = body.results.filter((r) => r.matchesExpected).length;
-    status.textContent = `${matches} of ${body.results.length} checks found the problem built into the page.`;
-  } catch (err) {
-    status.textContent = `The checks didn’t run: ${err.message}`;
-  } finally {
-    state.checking = false;
-    button.disabled = !isAdmin();
   }
 }
 
@@ -532,12 +436,20 @@ function viewerBody(trace) {
       expected && expected !== pattern ? [' ', h('span', { class: 'badge warn' }, `This prompt tends to get ${patternName(expected)}, but the router decides`)] : null));
     const hint = trace.plan?.hint ?? PATTERNS[pattern]?.hint;
     if (hint) nodes.push(h('p', { class: 'hint' }, hint));
+    if (pattern === 'single' && (trace.autoModel || trace.plan?.primaryModel) && !pipeline(trace).length) {
+      nodes.push(h('p', {}, `One model, no separate passes: ${modelName(trace, trace.autoModel ?? trace.plan.primaryModel)}.`));
+    }
   } else if (!isFinished(trace)) {
     nodes.push(h('p', { class: 'workflow muted' }, trace.status === 'routing' ? 'Routing…' : 'Starting a new session…'));
   }
 
   const steps = pipeline(trace);
   if (steps.length) nodes.push(h('ol', { class: 'passes', 'aria-label': 'Passes' }, steps.map((step) => passItem(trace, step))));
+  const unassignedTools = toolsForPhase(trace, null);
+  if (unassignedTools.length) {
+    const label = steps.length ? 'Tool calls without a recorded pass' : 'Tool calls';
+    nodes.push(h('h4', {}, label), toolList(unassignedTools, label));
+  }
 
   if (isFinished(trace)) {
     if (trace.error) nodes.push(h('p', { class: 'error-text' }, `The run ended with an error: ${trace.error}`));
@@ -549,8 +461,11 @@ function viewerBody(trace) {
     } else if (meta.source === 'reference') {
       nodes.push(h('p', { class: 'note' }, 'This reference run records models and cost, not the answer.'));
     }
-    if (trace.phases.length) {
-      nodes.push(h('h4', {}, 'What it cost'), costTable(costRows(trace)), totalsLine(trace));
+    const rows = costRows(trace);
+    if (rows.length || trace.completion) {
+      nodes.push(h('h4', {}, 'What it cost'));
+      if (rows.length) nodes.push(h('div', { class: 'table-scroll', role: 'region', 'aria-label': 'Run cost breakdown', tabindex: '0' }, costTable(rows)));
+      nodes.push(totalsLine(trace));
     }
   }
   return nodes;
@@ -570,11 +485,12 @@ function passItem(trace, step) {
   if (phase?.status === 'running') {
     numbers = phase.bytes ? `${formatNumber(phase.bytes)} bytes so far` : 'working…';
   } else if (phase) {
+    const aiu = phaseAiu(trace, phase);
     numbers = [
       phase.durationMs != null ? formatDuration(phase.durationMs) : null,
       usage?.inputTokens != null ? `${formatNumber(usage.inputTokens)} in` : null,
       usage?.outputTokens != null ? `${formatNumber(usage.outputTokens)} out` : null,
-      usage?.totalNanoAiu != null ? `${formatAiu(usage.totalNanoAiu / NANO_PER_AIU)} AIU` : null,
+      aiu != null ? `${formatAiu(aiu)} AIU` : null,
     ].filter(Boolean).join(' · ');
   }
 
@@ -592,10 +508,12 @@ function passItem(trace, step) {
       ? h('p', { class: 'verdict' }, h('strong', {}, 'Verdict: '), review.verdict ?? '—', review.feedback ? ` · ${review.feedback}` : '')
       : null,
     phase?.status === 'failed' && (phase.errorMessage || phase.reason) ? h('p', { class: 'error-text' }, phase.errorMessage ?? phase.reason) : null,
-    tools.length
-      ? h('ul', { class: 'tool-list', tabindex: '0', 'aria-label': `Tools used in the ${step.pass} pass` }, tools.map((tool) =>
-          h('li', {}, h('code', {}, tool.name), ' ', truncate(tool.args, 140), tool.status === 'failed' ? ' (failed)' : tool.status === 'running' ? ' …' : '')))
-      : null);
+    tools.length ? toolList(tools, `Tools used in the ${step.pass} pass`) : null);
+}
+
+function toolList(tools, label) {
+  return h('ul', { class: 'tool-list', tabindex: '0', 'aria-label': label }, tools.map((tool) =>
+    h('li', {}, h('code', {}, tool.name), ' ', truncate(tool.args, 140), tool.status === 'failed' ? ' (failed)' : tool.status === 'running' ? ' …' : '')));
 }
 
 function costTable(rows, caption = 'What this run cost') {
@@ -641,7 +559,7 @@ function rememberRun(run) {
 
 async function runLive(demo) {
   if (!canStartLive()) return;
-  const confirmed = window.confirm(`Run the ${demo.title} demo live?\n\nThis starts a new Copilot Fusion session (${effortLabel(demo.tier)}) and spends AIU from the Copilot plan of the GitHub account this server uses.`);
+  const confirmed = window.confirm(`Run the ${demo.title} demo live?\n\nThis starts a new Copilot Fusion session (${effortLabel(demo.tier)}) and spends the host's Copilot AI credits, not the viewer's.`);
   if (!confirmed) return;
   state.liveMessage = null;
   state.startingLive = true;
@@ -826,12 +744,19 @@ async function loadRecordings() {
   renderCards();
 }
 
-buildPatternRows();
-buildTokenPrices();
-buildCards();
-renderCards();
-buildChecks();
-renderLiveNote();
-setInterval(updateStatus, 1000);
-$('#run-checks').addEventListener('click', runChecks);
-loadRecordings().then(() => loadConfig({ resume: true }));
+function redirectChecksBookmark() {
+  if (location.hash !== '#testing') return false;
+  location.replace('/checks.html');
+  return true;
+}
+
+if (!redirectChecksBookmark()) {
+  window.addEventListener('hashchange', redirectChecksBookmark);
+  buildPatternRows();
+  buildTokenPrices();
+  buildCards();
+  renderCards();
+  renderLiveNote();
+  setInterval(updateStatus, 1000);
+  loadRecordings().then(() => loadConfig({ resume: true }));
+}

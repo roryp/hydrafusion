@@ -13,10 +13,12 @@ import {
   formatPrices,
   formatScores,
   modelName,
+  phaseAiu,
   phaseEffort,
   pipeline,
   reviewSummary,
   selectedWorkflow,
+  tokenBreakdown,
   totals,
 } from './shared/trace.mjs';
 
@@ -38,18 +40,6 @@ function table(rows, write, indent = '  ') {
     const line = row.map((cell, col) => pad(cell, widths[col])).join('   ').trimEnd();
     write(indent + (i === 0 ? dim(line) : line));
   });
-}
-
-function tokensByPrice(trace) {
-  const byType = {};
-  for (const call of trace.usage) {
-    for (const d of call.tokenDetails ?? []) {
-      const entry = (byType[d.tokenType] ??= { tokens: 0, nano: 0 });
-      entry.tokens += d.tokenCount;
-      entry.nano += (d.tokenCount * d.costPerBatch) / d.batchSize;
-    }
-  }
-  return byType;
 }
 
 function printSummary(trace, write) {
@@ -74,13 +64,13 @@ function printSummary(trace, write) {
     ], write);
   }
 
-  const byType = tokensByPrice(trace);
+  const byType = tokenBreakdown(trace.usage);
   if (Object.keys(byType).length) {
     write('');
-    write(bold('Tokens by price'));
+    write(bold('Token usage'));
     table([
-      ['Token type', 'Price vs new input', 'Tokens', 'AIU'],
-      ...TOKEN_TYPES.filter((t) => byType[t.type]).map((t) => [t.label, t.relative, formatNumber(byType[t.type].tokens), formatAiu(byType[t.type].nano / NANO_PER_AIU)]),
+      ['Token type', 'Tokens', 'AIU when recorded'],
+      ...TOKEN_TYPES.filter((t) => byType[t.type]).map((t) => [t.label, formatNumber(byType[t.type].tokens), formatAiu(byType[t.type].nano == null ? null : byType[t.type].nano / NANO_PER_AIU)]),
     ], write);
   }
 
@@ -117,6 +107,10 @@ export function createPrinter(write = (line) => process.stdout.write(`${line}\n`
         write(dim(`Routing${data.policy ? ` with the ${data.policy} policy` : ''}...`));
         break;
 
+      case 'session.auto_mode_resolved':
+        write(`Selected model: ${modelName(trace, data.chosenModel)}`);
+        break;
+
       case 'session.fusion_route_failed':
         write(yellow(`Routing failed (${data.reason}). Carrying on with the fallback model, ${modelName(trace, data.fallbackModel)}.`));
         break;
@@ -135,7 +129,7 @@ export function createPrinter(write = (line) => process.stdout.write(`${line}\n`
           const details = [step.model ? modelName(trace, step.model) : null, step.review ? 'read-only' : null, step.conditional ? 'if needed' : null].filter(Boolean);
           return `${step.pass}${details.length ? ` (${details.join(', ')})` : ''}`;
         });
-        write(`  Plan: ${plan.join(' → ')}`);
+        write(plan.length ? `  Planned passes: ${plan.join('; ')}` : `  One model, no separate passes: ${modelName(trace, data.primaryModel)}`);
         break;
       }
 
@@ -166,11 +160,12 @@ export function createPrinter(write = (line) => process.stdout.write(`${line}\n`
         if (!phase) break;
         const ok = phase.status === 'succeeded';
         const usage = phase.usage ?? {};
+        const aiu = phaseAiu(trace, phase);
         const parts = [
           phase.durationMs != null ? formatDuration(phase.durationMs) : null,
           usage.inputTokens != null ? `${formatNumber(usage.inputTokens)} in` : null,
           usage.outputTokens != null ? `${formatNumber(usage.outputTokens)} out` : null,
-          usage.totalNanoAiu != null ? `${formatAiu(usage.totalNanoAiu / NANO_PER_AIU)} AIU` : null,
+          aiu != null ? `${formatAiu(aiu)} AIU` : null,
         ].filter(Boolean);
         write(`${ok ? green('✔') : red('✖')} ${pad(phase.pass, 9)} ${parts.join(' · ')}`);
         const review = reviewSummary(phase);
