@@ -229,7 +229,7 @@ test('the simplified dashboard retains every interactive view and resumes a run 
   await checksTab.close();
   assert.ok(await page.locator('#viewer .badge.done').isVisible());
 
-  await page.locator('#cost summary').filter({ hasText: /^Reference run costs$/ }).click();
+  await page.locator('#cost summary').filter({ hasText: 'Pre-launch examples (historical pricing)' }).click();
   assert.ok(await page.locator('#reference-costs table').isVisible());
   await page.locator('#cost summary').filter({ hasText: /^Saved live runs$/ }).click();
   assert.ok(await page.locator('#live-costs table').isVisible());

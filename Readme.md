@@ -58,7 +58,7 @@ Open http://127.0.0.1:4173/ and leave the terminal running. The local dashboard 
 2. Watch the workflow, passes, answer and cost appear. Use **Skip to the end** if needed.
 3. Repeat with **Critique** and **Cascade**.
 4. Expand **Routing, pattern and token details** to inspect the selected route and pass states.
-5. Under **Saved runs and costs**, open **Reference run costs** to compare the examples.
+5. Under **Saved runs and costs**, read the dated **Latest measured runs** table first. It shows SDK-reported charges for three different workshop prompts, not tier prices. Open **Saved live runs** for replays or **Pre-launch examples (historical pricing)** for the original reference costs.
 
 Look for these differences:
 

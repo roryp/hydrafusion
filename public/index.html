@@ -74,13 +74,27 @@
 
     <section id="cost" aria-labelledby="cost-title">
       <h2 id="cost-title">Saved runs and costs</h2>
-      <details class="panel">
-        <summary>Reference run costs</summary>
-        <div id="reference-costs" class="table-scroll" role="region" aria-label="Reference run costs" tabindex="0"></div>
-      </details>
+      <h3 id="measured-title">Latest measured runs — <time datetime="2026-12-07">Dec 7, 2026</time></h3>
+      <p>Standard answered a text question; High and Max audited the demo page with different prompts. All three used the Single workflow. These are charges for individual runs, not prices per tier.</p>
+      <table class="grid" aria-labelledby="measured-title">
+        <thead>
+          <tr><th scope="col">Effort</th><th scope="col">Model used</th><th scope="col" class="num-cell">AIU used</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Standard</th><td>GPT-6 Luna</td><td class="num-cell">0.03</td></tr>
+          <tr><th scope="row">High</th><td>GPT-6.1 Terra</td><td class="num-cell">2.66</td></tr>
+          <tr><th scope="row">Max</th><td>Claude Sonnet 5.5</td><td class="num-cell">8.34</td></tr>
+        </tbody>
+      </table>
       <details class="panel">
         <summary>Saved live runs</summary>
+        <p class="note">These runs have recordings you can replay. The December workshop sample above shares measurements only.</p>
         <div id="live-costs" class="table-scroll" role="region" aria-label="Saved live run costs" tabindex="0"></div>
+      </details>
+      <details class="panel">
+        <summary>Pre-launch examples (historical pricing)</summary>
+        <p class="note">These recordings retain their original models, token rates, premium multipliers and charges. The old Default tier is shown as High. The Critique run used older models and missed some problems.</p>
+        <div id="reference-costs" class="table-scroll" role="region" aria-label="Pre-launch run costs" tabindex="0"></div>
       </details>
     </section>
   </main>

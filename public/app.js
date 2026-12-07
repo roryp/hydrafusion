@@ -293,7 +293,7 @@ function renderCards() {
       button.disabled = (action === 'live' && !canStartLive()) || (action === 'last' && !last) || (action === 'reference' && !reference);
     }
     $('[data-role="last-run"]', card).textContent = last
-      ? `Last live run: ${patternName(last.pattern)} workflow, ${formatAiu(last.aiu)} AIU, ${formatDuration(last.durationMs)}`
+      ? `Last saved replay${last.savedAt ? ` (${last.savedAt.slice(0, 10)})` : ''}: ${patternName(last.pattern)} workflow, ${formatAiu(last.aiu)} AIU, ${formatDuration(last.durationMs)}`
       : 'No live run yet';
   }
 }
@@ -724,8 +724,7 @@ function renderCostTables() {
     h('div', { class: 'headlines' }, reference.map((rec) =>
       h('p', { class: 'headline' },
         h('strong', {}, `${formatAiu(rec.aiu)} AIU`),
-        h('span', {}, `${patternName(rec.pattern)}${rec.premium != null ? `, ${plural(rec.premium, 'premium request')}` : ''}`)))),
-    h('p', { class: 'note' }, 'Historical pre-launch runs, with their original models and charges. The old Default tier is now Fusion High. The Critique run used older models and missed some problems.'));
+        h('span', {}, `${patternName(rec.pattern)}${rec.premium != null ? `, ${plural(rec.premium, 'premium request')}` : ''}`)))));
 
   const live = state.recordings.filter((r) => r.source === 'live');
   $('#live-costs').replaceChildren(live.length
